@@ -1614,6 +1614,58 @@
           }
         }
       }
+    },
+    "/api/v1/comments/{id}/images/{imageID}": {
+      "get": {
+        "operationId": "GetCommentImage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "imageID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2099,6 +2151,12 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommentImageOut"
+            }
           }
         },
         "required": [
@@ -2118,6 +2176,13 @@
           },
           "text": {
             "type": "string"
+          },
+          "images": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "$ref": "#/components/schemas/CommentImageIn"
+            }
           }
         },
         "required": [
@@ -2130,6 +2195,13 @@
         "properties": {
           "text": {
             "type": "string"
+          },
+          "images": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "$ref": "#/components/schemas/CommentImageIn"
+            }
           }
         }
       },
@@ -2423,6 +2495,52 @@
           "revision": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "CommentImageOut": {
+        "type": "object",
+        "required": [
+          "id",
+          "contentType",
+          "fileName",
+          "byteSize"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "byteSize": {
+            "type": "integer"
+          }
+        }
+      },
+      "CommentImageIn": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string",
+            "format": "byte"
           }
         }
       }

@@ -11,6 +11,7 @@ type Comment struct {
 	OwnerID   uuid.UUID
 	TaskID    uuid.UUID
 	Text      string
+	Images    []CommentImage
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

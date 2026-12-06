@@ -63,3 +63,9 @@ type taskOrderRepository interface {
 	CreateTaskOrder(context.Context, *models.CreateTaskOrderIn) (models.TaskOrder, error)
 	UpdateTaskOrder(context.Context, *models.UpdateTaskOrderIn) (models.TaskOrder, error)
 }
+
+type commentImageRepository interface {
+	GetCommentImages(context.Context, models.GetCommentImagesFilters) ([]models.CommentImage, error)
+	GetCommentImage(context.Context, models.GetCommentImageIn) (models.CommentImageData, error)
+	SetCommentImages(context.Context, models.SetCommentImagesIn) error
+}

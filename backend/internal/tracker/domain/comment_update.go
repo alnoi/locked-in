@@ -8,5 +8,8 @@ func ApplyCommentUpdate(value models.Comment, in *models.UpdateCommentIn) (model
 	if in.Text != nil {
 		value.Text = *in.Text
 	}
+	if in.Images != nil {
+		value.Images = make([]models.CommentImage, len(*in.Images))
+	}
 	return value, nil
 }

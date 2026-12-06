@@ -9,6 +9,7 @@ import (
 )
 
 type trackerUseCase interface {
+	GetCommentImage(context.Context, identity.Actor, models.GetCommentImageIn) (models.CommentImageData, error)
 	GetTaskOrder(context.Context, identity.Actor) (models.TaskOrder, error)
 	SetTaskOrder(context.Context, identity.Actor, *models.SetTaskOrderIn) (models.TaskOrder, error)
 	RestoreComment(context.Context, identity.Actor, uuid.UUID) (models.Comment, error)

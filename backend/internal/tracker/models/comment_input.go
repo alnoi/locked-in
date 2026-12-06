@@ -10,10 +10,12 @@ type CreateCommentIn struct {
 	OwnerID uuid.UUID
 	TaskID  uuid.UUID
 	Text    string
+	Images  []CommentImageInput
 }
 type UpdateCommentIn struct {
-	ID   uuid.UUID
-	Text *string
+	ID     uuid.UUID
+	Text   *string
+	Images *[]CommentImageInput
 }
 type GetCommentsFilters struct {
 	SortBy        *string

@@ -19,6 +19,10 @@ func (u *UseCase) GetComments(ctx context.Context, scope *uuid.UUID, filters mod
 	if err != nil {
 		return models.GetCommentsOut{}, err
 	}
+	items, err = u.decorateCommentImages(ctx, scope, items)
+	if err != nil {
+		return models.GetCommentsOut{}, err
+	}
 	return models.GetCommentsOut{Items: items, Total: total}, nil
 }
 func (u *UseCase) GetComment(ctx context.Context, scope *uuid.UUID, id uuid.UUID) (models.Comment, error) {
@@ -29,13 +33,20 @@ func (u *UseCase) GetComment(ctx context.Context, scope *uuid.UUID, id uuid.UUID
 	if len(values) == 0 {
 		return models.Comment{}, apperr.ErrNotFound()
 	}
+	values, err = u.decorateCommentImages(ctx, scope, values)
+	if err != nil {
+		return models.Comment{}, err
+	}
 	return values[0], nil
 }
 func (u *UseCase) CreateComment(ctx context.Context, scope *uuid.UUID, in *models.CreateCommentIn) (models.Comment, error) {
 	var result models.Comment
 	err := u.mutate(ctx, scope, func(ctx context.Context) error {
 		in.OwnerID = *scope
-		value := models.Comment{Text: in.Text, TaskID: in.TaskID}
+		value := models.Comment{Text: in.Text, TaskID: in.TaskID, Images: make([]models.CommentImage, len(in.Images))}
+		if err := models.ValidateCommentImages(in.Images); err != nil {
+			return err
+		}
 		if err := u.validateComment(ctx, scope, value); err != nil {
 			return err
 		}
@@ -43,7 +54,13 @@ func (u *UseCase) CreateComment(ctx context.Context, scope *uuid.UUID, in *model
 		if err != nil {
 			return err
 		}
-		result = created
+		if err := u.dependencies.CommentImages.SetCommentImages(ctx, models.SetCommentImagesIn{Scope: scope, CommentID: created.ID, Images: in.Images}); err != nil {
+			return err
+		}
+		result, err = u.GetComment(ctx, scope, created.ID)
+		if err != nil {
+			return err
+		}
 		return nil
 	})
 	return result, err
@@ -54,6 +71,11 @@ func (u *UseCase) UpdateComment(ctx context.Context, scope *uuid.UUID, in *model
 		current, err := u.GetComment(ctx, scope, in.ID)
 		if err != nil {
 			return err
+		}
+		if in.Images != nil {
+			if err := models.ValidateCommentImages(*in.Images); err != nil {
+				return err
+			}
 		}
 		value, err := domain.ApplyCommentUpdate(current, in)
 		if err != nil {
@@ -66,7 +88,15 @@ func (u *UseCase) UpdateComment(ctx context.Context, scope *uuid.UUID, in *model
 		if err != nil {
 			return err
 		}
-		result = updated
+		if in.Images != nil {
+			if err := u.dependencies.CommentImages.SetCommentImages(ctx, models.SetCommentImagesIn{Scope: scope, CommentID: updated.ID, Images: *in.Images}); err != nil {
+				return err
+			}
+		}
+		result, err = u.GetComment(ctx, scope, updated.ID)
+		if err != nil {
+			return err
+		}
 		return nil
 	})
 	return result, err
@@ -87,7 +117,7 @@ func (u *UseCase) DeleteComment(ctx context.Context, scope *uuid.UUID, id uuid.U
 	})
 }
 func (u *UseCase) validateComment(ctx context.Context, scope *uuid.UUID, value models.Comment) error {
-	if err := models.ValidateComment(value.Text); err != nil {
+	if err := models.ValidateNote(value.Text, len(value.Images)); err != nil {
 		return err
 	}
 	_, err := u.GetTask(ctx, scope, value.TaskID)

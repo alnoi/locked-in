@@ -7,14 +7,15 @@ import (
 )
 
 type Dependencies struct {
-	TaskOrders   taskOrderRepository
-	Boards       boardRepository
-	Lists        listRepository
-	Tags         tagRepository
-	Tasks        taskRepository
-	Comments     commentRepository
-	Links        linksRepository
-	Transactions transactionManager
+	TaskOrders    taskOrderRepository
+	Boards        boardRepository
+	Lists         listRepository
+	Tags          tagRepository
+	Tasks         taskRepository
+	Comments      commentRepository
+	CommentImages commentImageRepository
+	Links         linksRepository
+	Transactions  transactionManager
 }
 type UseCase struct{ dependencies Dependencies }
 
