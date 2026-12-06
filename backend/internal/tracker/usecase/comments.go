@@ -61,7 +61,7 @@ func (u *UseCase) CreateComment(ctx context.Context, scope *uuid.UUID, in *model
 		if err != nil {
 			return err
 		}
-		return nil
+		return models.ValidateCommentImageSizes(result.Images)
 	})
 	return result, err
 }
@@ -97,7 +97,7 @@ func (u *UseCase) UpdateComment(ctx context.Context, scope *uuid.UUID, in *model
 		if err != nil {
 			return err
 		}
-		return nil
+		return models.ValidateCommentImageSizes(result.Images)
 	})
 	return result, err
 }
@@ -118,6 +118,9 @@ func (u *UseCase) DeleteComment(ctx context.Context, scope *uuid.UUID, id uuid.U
 }
 func (u *UseCase) validateComment(ctx context.Context, scope *uuid.UUID, value models.Comment) error {
 	if err := models.ValidateNote(value.Text, len(value.Images)); err != nil {
+		return err
+	}
+	if err := models.ValidateCommentImageSizes(value.Images); err != nil {
 		return err
 	}
 	_, err := u.GetTask(ctx, scope, value.TaskID)

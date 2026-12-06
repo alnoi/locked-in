@@ -5,6 +5,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
+	"mime"
 	"strings"
 	"unicode/utf8"
 
@@ -13,13 +14,15 @@ import (
 )
 
 const MaxCommentImages = 4
-const MaxCommentImageBytes = 524288
+const MaxCommentImageBytes = 10 * 1024 * 1024
+const MaxCommentImagesTotalBytes = 20 * 1024 * 1024
 
 func ValidateCommentImages(images []CommentImageInput) error {
 	if len(images) > MaxCommentImages {
 		return apperr.ErrInvalidAttachment()
 	}
 	seen := map[uuid.UUID]struct{}{}
+	total := 0
 	for _, value := range images {
 		if value.ID == uuid.Nil {
 			return apperr.ErrInvalidAttachment()
@@ -28,18 +31,25 @@ func ValidateCommentImages(images []CommentImageInput) error {
 			return apperr.ErrInvalidAttachment()
 		}
 		seen[value.ID] = struct{}{}
-		if len(value.Data) == 0 {
+		if value.Data == nil {
 			continue
+		}
+		total += len(value.Data)
+		if total > MaxCommentImagesTotalBytes {
+			return apperr.ErrInvalidAttachment()
 		}
 		if len(value.Data) > MaxCommentImageBytes || strings.TrimSpace(value.FileName) == "" || utf8.RuneCountInString(value.FileName) > 255 {
 			return apperr.ErrInvalidAttachment()
 		}
-		configuration, format, err := image.DecodeConfig(bytes.NewReader(value.Data))
-		if err != nil || configuration.Width <= 0 || configuration.Height <= 0 || configuration.Width > 8000 || configuration.Height > 8000 {
+		mediaType, _, err := mime.ParseMediaType(value.ContentType)
+		if err != nil || len(value.ContentType) > 255 || !strings.Contains(mediaType, "/") || strings.ContainsAny(value.FileName, "/\\\r\n") || strings.TrimSpace(value.FileName) == "." || strings.TrimSpace(value.FileName) == ".." {
 			return apperr.ErrInvalidAttachment()
 		}
-		if (format != "jpeg" && format != "png") || value.ContentType != "image/"+format {
-			return apperr.ErrInvalidAttachment()
+		if mediaType == "image/jpeg" || mediaType == "image/png" {
+			configuration, format, err := image.DecodeConfig(bytes.NewReader(value.Data))
+			if err != nil || configuration.Width <= 0 || configuration.Height <= 0 || configuration.Width > 8000 || configuration.Height > 8000 || mediaType != "image/"+format {
+				return apperr.ErrInvalidAttachment()
+			}
 		}
 	}
 	return nil
@@ -54,6 +64,20 @@ func ValidateNote(text string, imageCount int) error {
 func ValidateNoteText(text string) error {
 	if utf8.RuneCountInString(text) > 20000 {
 		return apperr.ErrValidation()
+	}
+	return nil
+}
+
+func ValidateCommentImageSizes(images []CommentImage) error {
+	total := 0
+	for _, value := range images {
+		if value.ByteSize < 0 || value.ByteSize > MaxCommentImageBytes {
+			return apperr.ErrInvalidAttachment()
+		}
+		total += value.ByteSize
+	}
+	if total > MaxCommentImagesTotalBytes {
+		return apperr.ErrInvalidAttachment()
 	}
 	return nil
 }

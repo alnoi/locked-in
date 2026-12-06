@@ -2542,7 +2542,8 @@
             "type": "string",
             "format": "byte"
           }
-        }
+        },
+        "description": "A note attachment of any file type; the legacy image field name is kept for compatibility. Up to 10 MiB per file and 20 MiB per note."
       }
     },
     "securitySchemes": {

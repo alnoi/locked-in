@@ -10,7 +10,7 @@ http {
   js_shared_dict_zone zone=trackit_failures:8m type=number timeout=2m evict;
   server_tokens off;
   default_type application/json;
-  client_max_body_size 4m;
+  client_max_body_size 32m;
   client_header_timeout 10s;
   client_body_timeout 10s;
   send_timeout 15s;

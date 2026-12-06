@@ -62,7 +62,7 @@ func (r *Repository) SetCommentImages(ctx context.Context, in models.SetCommentI
 	for position, value := range in.Images {
 		arguments := pgx.NamedArgs{"scope": in.Scope, "comment_id": in.CommentID, "id": value.ID, "position": position}
 		query := restoreQuery
-		if len(value.Data) > 0 {
+		if value.Data != nil {
 			query = insertQuery
 			arguments["content_type"] = value.ContentType
 			arguments["file_name"] = value.FileName
