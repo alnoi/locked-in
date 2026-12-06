@@ -238,8 +238,9 @@ func TestConcurrentHierarchyChanges(t *testing.T) {
 }
 
 type fixture struct {
-	server   *httptest.Server
-	settings config.Config
+	accessToken string
+	server      *httptest.Server
+	settings    config.Config
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -305,6 +306,9 @@ func (f *fixture) request(t *testing.T, method, path string, body any, status in
 	request, err := http.NewRequestWithContext(context.Background(), method, f.server.URL+"/api/v1"+path, bytes.NewReader(encoded))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if f.accessToken != "" {
+		request.Header.Set("Authorization", "Bearer "+f.accessToken)
 	}
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")

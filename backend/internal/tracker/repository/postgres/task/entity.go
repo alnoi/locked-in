@@ -25,5 +25,6 @@ type entity struct {
 	Completed             bool                `db:"completed"`
 	CreatedAt             time.Time           `db:"created_at"`
 	UpdatedAt             time.Time           `db:"updated_at"`
+	OwnTagIDs             []uuid.UUID         `db:"own_tag_ids"`
 	TagIDs                []uuid.UUID         `db:"tag_ids"`
 }

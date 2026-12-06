@@ -1855,7 +1855,8 @@
             "items": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Все теги задачи с учётом проекта."
           },
           "id": {
             "type": "string",
@@ -1882,6 +1883,14 @@
           },
           "isProject": {
             "type": "boolean"
+          },
+          "ownTagIDs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Собственные теги задачи."
           }
         },
         "required": [
@@ -1893,7 +1902,8 @@
           "completed",
           "reminderMode",
           "reminderMinutesBefore",
-          "isProject"
+          "isProject",
+          "ownTagIDs"
         ]
       },
       "CreateTaskIn": {
@@ -1951,6 +1961,14 @@
           },
           "isProject": {
             "type": "boolean"
+          },
+          "ownTagIDs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Собственные теги задачи."
           }
         },
         "required": [
@@ -2031,6 +2049,14 @@
           "inheritProjectTags": {
             "type": "boolean",
             "description": "Copy project tags when changing parent; defaults to true. Set false when restoring a previous task state."
+          },
+          "ownTagIDs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Собственные теги задачи."
           }
         }
       },

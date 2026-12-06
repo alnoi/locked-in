@@ -38,7 +38,7 @@ func whereClause(filters models.GetTasksFilters) (string, pgx.NamedArgs) {
 		args["completed"] = filters.Completed
 	}
 	if len(filters.TagIDs) > 0 {
-		conditions = append(conditions, "NOT EXISTS(SELECT 1 FROM unnest(@tag_ids::uuid[]) requested(tag_id) WHERE NOT EXISTS(SELECT 1 FROM task_tags link WHERE link.task_id=t.id AND link.owner_id=t.owner_id AND link.tag_id=requested.tag_id))")
+		conditions = append(conditions, "NOT EXISTS(SELECT 1 FROM unnest(@tag_ids::uuid[]) requested(tag_id) WHERE NOT EXISTS(SELECT 1 FROM task_tags link WHERE (link.task_id=t.id OR (link.task_id=t.parent_id AND EXISTS(SELECT 1 FROM tasks parent WHERE parent.id=t.parent_id AND parent.owner_id=t.owner_id AND parent.deleted_at IS NULL))) AND link.owner_id=t.owner_id AND NOT link.is_inherited AND link.tag_id=requested.tag_id))")
 		args["tag_ids"] = filters.TagIDs
 	}
 	if filters.PlannedFrom != nil {
@@ -73,7 +73,7 @@ func selectQuery(filters models.GetTasksFilters) (string, pgx.NamedArgs) {
 	} else {
 		order += " ASC"
 	}
-	query := "-- selectTasks\nSELECT t.is_project, t.id, t.owner_id, t.title, t.description, t.list_id, t.parent_id, t.deadline_date, t.deadline_at, t.planned_at, t.duration_minutes, t.reminder_mode, t.reminder_minutes_before, t.completed, t.created_at, t.updated_at, ARRAY(SELECT link.tag_id FROM task_tags link JOIN tags tag ON tag.id=link.tag_id AND tag.owner_id=link.owner_id AND tag.deleted_at IS NULL WHERE link.task_id=t.id AND link.owner_id=t.owner_id ORDER BY link.tag_id) AS tag_ids FROM tasks t WHERE " + where + " ORDER BY " + order + ", t.id"
+	query := "-- selectTasks\nSELECT t.is_project, t.id, t.owner_id, t.title, t.description, t.list_id, t.parent_id, t.deadline_date, t.deadline_at, t.planned_at, t.duration_minutes, t.reminder_mode, t.reminder_minutes_before, t.completed, t.created_at, t.updated_at, ARRAY(SELECT link.tag_id FROM task_tags link JOIN tags tag ON tag.id=link.tag_id AND tag.owner_id=link.owner_id AND tag.deleted_at IS NULL WHERE link.task_id=t.id AND link.owner_id=t.owner_id AND NOT link.is_inherited ORDER BY link.tag_id) AS own_tag_ids, ARRAY(SELECT DISTINCT link.tag_id FROM task_tags link JOIN tags tag ON tag.id=link.tag_id AND tag.owner_id=link.owner_id AND tag.deleted_at IS NULL WHERE (link.task_id=t.id OR (link.task_id=t.parent_id AND EXISTS(SELECT 1 FROM tasks parent WHERE parent.id=t.parent_id AND parent.owner_id=t.owner_id AND parent.deleted_at IS NULL))) AND link.owner_id=t.owner_id AND NOT link.is_inherited ORDER BY link.tag_id) AS tag_ids FROM tasks t WHERE " + where + " ORDER BY " + order + ", t.id"
 	if filters.Limit != nil {
 		query += " LIMIT @limit"
 		args["limit"] = filters.Limit
@@ -150,6 +150,37 @@ RETURNING
     WHERE
       link.task_id = t.id
       AND link.owner_id = t.owner_id
+      AND NOT link.is_inherited
+    ORDER BY
+      link.tag_id
+  ) AS own_tag_ids,
+  ARRAY(
+    SELECT DISTINCT
+      link.tag_id
+    FROM
+      task_tags link
+      JOIN tags tag ON tag.id = link.tag_id
+      AND tag.owner_id = link.owner_id
+      AND tag.deleted_at IS NULL
+    WHERE
+      (
+        link.task_id = t.id
+        OR (
+          link.task_id = t.parent_id
+          AND EXISTS (
+            SELECT
+              1
+            FROM
+              tasks parent
+            WHERE
+              parent.id = t.parent_id
+              AND parent.owner_id = t.owner_id
+              AND parent.deleted_at IS NULL
+          )
+        )
+      )
+      AND link.owner_id = t.owner_id
+      AND NOT link.is_inherited
     ORDER BY
       link.tag_id
   ) AS tag_ids`
@@ -224,6 +255,37 @@ RETURNING
     WHERE
       link.task_id = t.id
       AND link.owner_id = t.owner_id
+      AND NOT link.is_inherited
+    ORDER BY
+      link.tag_id
+  ) AS own_tag_ids,
+  ARRAY(
+    SELECT DISTINCT
+      link.tag_id
+    FROM
+      task_tags link
+      JOIN tags tag ON tag.id = link.tag_id
+      AND tag.owner_id = link.owner_id
+      AND tag.deleted_at IS NULL
+    WHERE
+      (
+        link.task_id = t.id
+        OR (
+          link.task_id = t.parent_id
+          AND EXISTS (
+            SELECT
+              1
+            FROM
+              tasks parent
+            WHERE
+              parent.id = t.parent_id
+              AND parent.owner_id = t.owner_id
+              AND parent.deleted_at IS NULL
+          )
+        )
+      )
+      AND link.owner_id = t.owner_id
+      AND NOT link.is_inherited
     ORDER BY
       link.tag_id
   ) AS tag_ids`
@@ -273,6 +335,37 @@ RETURNING
     WHERE
       link.task_id = t.id
       AND link.owner_id = t.owner_id
+      AND NOT link.is_inherited
+    ORDER BY
+      link.tag_id
+  ) AS own_tag_ids,
+  ARRAY(
+    SELECT DISTINCT
+      link.tag_id
+    FROM
+      task_tags link
+      JOIN tags tag ON tag.id = link.tag_id
+      AND tag.owner_id = link.owner_id
+      AND tag.deleted_at IS NULL
+    WHERE
+      (
+        link.task_id = t.id
+        OR (
+          link.task_id = t.parent_id
+          AND EXISTS (
+            SELECT
+              1
+            FROM
+              tasks parent
+            WHERE
+              parent.id = t.parent_id
+              AND parent.owner_id = t.owner_id
+              AND parent.deleted_at IS NULL
+          )
+        )
+      )
+      AND link.owner_id = t.owner_id
+      AND NOT link.is_inherited
     ORDER BY
       link.tag_id
   ) AS tag_ids`

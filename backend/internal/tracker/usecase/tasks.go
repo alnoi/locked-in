@@ -66,14 +66,18 @@ func (u *UseCase) CreateTask(ctx context.Context, scope *uuid.UUID, in *models.C
 				return nil
 			}
 		}
+		var parent models.Task
 		if in.ParentID != nil {
-			parent, err := u.GetTask(ctx, scope, *in.ParentID)
+			var err error
+			parent, err = u.GetTask(ctx, scope, *in.ParentID)
 			if err != nil {
 				return err
 			}
-			in.TagIDs = domain.InheritProjectTags(in.TagIDs, parent.TagIDs)
 		}
-		value := models.Task{IsProject: in.IsProject, Title: in.Title, Description: in.Description, ListID: in.ListID, ParentID: in.ParentID, DeadlineDate: in.DeadlineDate, DeadlineAt: in.DeadlineAt, PlannedAt: in.PlannedAt, DurationMinutes: in.DurationMinutes, ReminderMode: in.ReminderMode, ReminderMinutesBefore: in.ReminderMinutesBefore, TagIDs: in.TagIDs}
+		in.TagIDs = domain.ResolveOwnTaskTags(models.TaskTagSelection{
+			RequestedTagIDs: &in.TagIDs, OwnTagIDs: in.OwnTagIDs, ParentTagIDs: parent.TagIDs,
+		})
+		value := models.Task{IsProject: in.IsProject, Title: in.Title, Description: in.Description, ListID: in.ListID, ParentID: in.ParentID, DeadlineDate: in.DeadlineDate, DeadlineAt: in.DeadlineAt, PlannedAt: in.PlannedAt, DurationMinutes: in.DurationMinutes, ReminderMode: in.ReminderMode, ReminderMinutesBefore: in.ReminderMinutesBefore, OwnTagIDs: in.TagIDs, TagIDs: domain.InheritProjectTags(in.TagIDs, parent.TagIDs)}
 		if err := u.validateTask(ctx, scope, value); err != nil {
 			return err
 		}
@@ -84,10 +88,8 @@ func (u *UseCase) CreateTask(ctx context.Context, scope *uuid.UUID, in *models.C
 		if err := u.dependencies.Links.SetTaskTags(ctx, &models.SetTagsIn{OwnerID: *scope, ID: created.ID, TagIDs: in.TagIDs}); err != nil {
 			return err
 		}
-		created.TagIDs = in.TagIDs
-		if created.TagIDs == nil {
-			created.TagIDs = []uuid.UUID{}
-		}
+		created.OwnTagIDs = in.TagIDs
+		created.TagIDs = value.TagIDs
 		result = created
 		return nil
 	})
@@ -104,14 +106,18 @@ func (u *UseCase) UpdateTask(ctx context.Context, scope *uuid.UUID, in *models.U
 		if err != nil {
 			return err
 		}
-		if value.ParentID != nil && (current.ParentID == nil || *current.ParentID != *value.ParentID) && (in.InheritProjectTags == nil || *in.InheritProjectTags) {
-			parent, err := u.GetTask(ctx, scope, *value.ParentID)
+		var parent models.Task
+		if value.ParentID != nil {
+			parent, err = u.GetTask(ctx, scope, *value.ParentID)
 			if err != nil {
 				return err
 			}
-			value.TagIDs = domain.InheritProjectTags(value.TagIDs, parent.TagIDs)
-			in.TagIDs = &value.TagIDs
 		}
+		value.OwnTagIDs = domain.ResolveOwnTaskTags(models.TaskTagSelection{
+			CurrentOwnTagIDs: current.OwnTagIDs, CurrentInheritedTagIDs: current.TagIDs,
+			ParentTagIDs: parent.TagIDs, RequestedTagIDs: in.TagIDs, OwnTagIDs: in.OwnTagIDs,
+		})
+		value.TagIDs = domain.InheritProjectTags(value.OwnTagIDs, parent.TagIDs)
 		if err := u.validateTask(ctx, scope, value); err != nil {
 			return err
 		}
@@ -119,12 +125,13 @@ func (u *UseCase) UpdateTask(ctx context.Context, scope *uuid.UUID, in *models.U
 		if err != nil {
 			return err
 		}
-		if in.TagIDs != nil {
-			if err := u.dependencies.Links.SetTaskTags(ctx, &models.SetTagsIn{OwnerID: *scope, ID: in.ID, TagIDs: *in.TagIDs}); err != nil {
+		if in.TagIDs != nil || in.OwnTagIDs != nil {
+			if err := u.dependencies.Links.SetTaskTags(ctx, &models.SetTagsIn{OwnerID: *scope, ID: in.ID, TagIDs: value.OwnTagIDs}); err != nil {
 				return err
 			}
-			updated.TagIDs = *in.TagIDs
 		}
+		updated.OwnTagIDs = value.OwnTagIDs
+		updated.TagIDs = value.TagIDs
 		result = updated
 		return nil
 	})

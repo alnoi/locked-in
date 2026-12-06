@@ -20,6 +20,7 @@ type CreateTaskIn struct {
 	DurationMinutes       *int
 	ReminderMode          ReminderMode
 	ReminderMinutesBefore int
+	OwnTagIDs             *[]uuid.UUID
 	TagIDs                []uuid.UUID
 }
 type UpdateTaskIn struct {
@@ -36,6 +37,7 @@ type UpdateTaskIn struct {
 	DurationMinutes       *int
 	ReminderMode          *ReminderMode
 	ReminderMinutesBefore *int
+	OwnTagIDs             *[]uuid.UUID
 	TagIDs                *[]uuid.UUID
 	ClearDescription      bool
 	ClearListID           bool
