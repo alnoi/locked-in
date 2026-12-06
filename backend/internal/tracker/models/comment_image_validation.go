@@ -13,9 +13,10 @@ import (
 	"github.com/google/uuid"
 )
 
-const MaxCommentImages = 4
-const MaxCommentImageBytes = 10 * 1024 * 1024
-const MaxCommentImagesTotalBytes = 20 * 1024 * 1024
+const MaxCommentImages = 5
+const MaxCommentImageBytes = 5 * 1024 * 1024
+const MaxStoredCommentImageBytes = 10 * 1024 * 1024
+const MaxCommentImagesTotalBytes = 25 * 1024 * 1024
 
 func ValidateCommentImages(images []CommentImageInput) error {
 	if len(images) > MaxCommentImages {
@@ -71,7 +72,7 @@ func ValidateNoteText(text string) error {
 func ValidateCommentImageSizes(images []CommentImage) error {
 	total := 0
 	for _, value := range images {
-		if value.ByteSize < 0 || value.ByteSize > MaxCommentImageBytes {
+		if value.ByteSize < 0 || value.ByteSize > MaxStoredCommentImageBytes {
 			return apperr.ErrInvalidAttachment()
 		}
 		total += value.ByteSize

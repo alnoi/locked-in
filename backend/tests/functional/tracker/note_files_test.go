@@ -71,3 +71,28 @@ func verifyNoteFile(t *testing.T, f *fixture, path, name string, expected []byte
 		t.Fatal("unsafe or incorrect attachment headers")
 	}
 }
+
+func TestNoteFiveAttachmentsLimit(t *testing.T) {
+	f := newTagFixture(t)
+	task := f.request(t, "POST", "/tasks", map[string]any{"title": "Five files"}, 201)
+	images := make([]any, 0, 5)
+	for range 5 {
+		images = append(images, map[string]any{"id": uuid.NewString(), "fileName": "text.txt", "contentType": "text/plain", "data": base64.StdEncoding.EncodeToString([]byte("text"))})
+	}
+	note := f.request(t, "POST", "/comments", map[string]any{"taskID": task["id"], "text": "", "images": images}, 201)
+	path := "/comments/" + note["id"].(string)
+	values := note["images"].([]any)
+	if len(values) != 5 {
+		t.Fatal("five attachments were not saved")
+	}
+	references := make([]any, 0, 6)
+	for _, value := range values {
+		references = append(references, map[string]any{"id": value.(map[string]any)["id"]})
+	}
+	references = append(references, map[string]any{"id": uuid.NewString(), "fileName": "sixth.txt", "contentType": "text/plain", "data": ""})
+	f.request(t, "PATCH", path, map[string]any{"images": references}, 400)
+	unchanged := f.request(t, "GET", path, nil, 200)
+	if len(unchanged["images"].([]any)) != 5 {
+		t.Fatal("sixth attachment changed saved files")
+	}
+}

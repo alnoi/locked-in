@@ -37,9 +37,9 @@ func TestNoteFileTotalSize(t *testing.T) {
 		sizes []int
 		valid bool
 	}{
-		{"maximum", []int{models.MaxCommentImageBytes, models.MaxCommentImageBytes}, true},
-		{"above_total", []int{models.MaxCommentImageBytes, models.MaxCommentImageBytes, 1}, false},
-		{"above_file", []int{models.MaxCommentImageBytes + 1}, false},
+		{"maximum", []int{models.MaxCommentImageBytes, models.MaxCommentImageBytes, models.MaxCommentImageBytes, models.MaxCommentImageBytes, models.MaxCommentImageBytes}, true},
+		{"above_total", []int{models.MaxStoredCommentImageBytes, models.MaxStoredCommentImageBytes, models.MaxCommentImageBytes, 1}, false},
+		{"above_file", []int{models.MaxStoredCommentImageBytes + 1}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			values := make([]models.CommentImage, len(test.sizes))

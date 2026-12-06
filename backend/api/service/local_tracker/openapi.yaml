@@ -2179,7 +2179,7 @@
           },
           "images": {
             "type": "array",
-            "maxItems": 4,
+            "maxItems": 5,
             "items": {
               "$ref": "#/components/schemas/CommentImageIn"
             }
@@ -2198,7 +2198,7 @@
           },
           "images": {
             "type": "array",
-            "maxItems": 4,
+            "maxItems": 5,
             "items": {
               "$ref": "#/components/schemas/CommentImageIn"
             }
@@ -2543,7 +2543,7 @@
             "format": "byte"
           }
         },
-        "description": "A note attachment of any file type; the legacy image field name is kept for compatibility. Up to 10 MiB per file and 20 MiB per note."
+        "description": "A note attachment of any file type; the legacy image field name is kept for compatibility. Up to 5 MiB per new file, 5 files and 25 MiB per note. Older retained files remain accessible."
       }
     },
     "securitySchemes": {
