@@ -77,3 +77,11 @@ type recurrenceRepository interface {
 	PutOccurrence(context.Context, *uuid.UUID, models.TaskOccurrence) error
 	DetachOccurrence(context.Context, *uuid.UUID, uuid.UUID) error
 }
+
+type calendarBlockRepository interface {
+	GetCalendarBlocks(context.Context, models.CalendarBlockFilters) ([]models.CalendarBlock, error)
+	CreateCalendarBlock(context.Context, models.CreateCalendarBlockIn) (models.CalendarBlock, error)
+	UpdateCalendarBlock(context.Context, *uuid.UUID, models.UpdateCalendarBlockIn) (models.CalendarBlock, error)
+	DeleteCalendarBlock(context.Context, *uuid.UUID, uuid.UUID) error
+	RestoreCalendarBlock(context.Context, *uuid.UUID, uuid.UUID) (models.CalendarBlock, error)
+}

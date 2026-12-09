@@ -10,6 +10,11 @@ import (
 )
 
 type trackerUseCase interface {
+	GetCalendarBlocks(context.Context, identity.Actor) (models.GetCalendarBlocksOut, error)
+	CreateCalendarBlock(context.Context, identity.Actor, models.CreateCalendarBlockIn) (models.CalendarBlock, error)
+	UpdateCalendarBlock(context.Context, identity.Actor, models.UpdateCalendarBlockIn) (models.CalendarBlock, error)
+	DeleteCalendarBlock(context.Context, identity.Actor, uuid.UUID) error
+	RestoreCalendarBlock(context.Context, identity.Actor, uuid.UUID) (models.CalendarBlock, error)
 	RecurrenceAction(context.Context, identity.Actor, uuid.UUID, string, *time.Time) (models.Task, error)
 	GetCommentImage(context.Context, identity.Actor, models.GetCommentImageIn) (models.CommentImageData, error)
 	GetTaskOrder(context.Context, identity.Actor) (models.TaskOrder, error)
