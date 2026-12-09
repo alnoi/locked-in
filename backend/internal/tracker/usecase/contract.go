@@ -69,3 +69,11 @@ type commentImageRepository interface {
 	GetCommentImage(context.Context, models.GetCommentImageIn) (models.CommentImageData, error)
 	SetCommentImages(context.Context, models.SetCommentImagesIn) error
 }
+
+type recurrenceRepository interface {
+	GetSeries(context.Context, models.SeriesFilters) ([]models.TaskSeries, error)
+	PutSeries(context.Context, *uuid.UUID, models.TaskSeries) error
+	GetOccurrences(context.Context, models.OccurrenceFilters) ([]models.TaskOccurrence, error)
+	PutOccurrence(context.Context, *uuid.UUID, models.TaskOccurrence) error
+	DetachOccurrence(context.Context, *uuid.UUID, uuid.UUID) error
+}

@@ -7,6 +7,7 @@ import (
 )
 
 type Dependencies struct {
+	Recurrences   recurrenceRepository
 	TaskOrders    taskOrderRepository
 	Boards        boardRepository
 	Lists         listRepository

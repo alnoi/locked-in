@@ -7,6 +7,7 @@ import (
 )
 
 type CreateTaskIn struct {
+	Recurrence            *RecurrenceRule
 	IsProject             bool
 	ID                    *uuid.UUID
 	OwnerID               uuid.UUID
@@ -24,6 +25,9 @@ type CreateTaskIn struct {
 	TagIDs                []uuid.UUID
 }
 type UpdateTaskIn struct {
+	Recurrence            *RecurrenceRule
+	RecurrenceScope       string
+	ClearRecurrence       bool
 	InheritProjectTags    *bool
 	IsProject             *bool
 	ID                    uuid.UUID

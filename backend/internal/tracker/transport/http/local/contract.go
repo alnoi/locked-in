@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"time"
 
 	identity "github.com/alnoi/locked-in/backend/internal/identity/models"
 	"github.com/alnoi/locked-in/backend/internal/tracker/models"
@@ -9,6 +10,7 @@ import (
 )
 
 type trackerUseCase interface {
+	RecurrenceAction(context.Context, identity.Actor, uuid.UUID, string, *time.Time) (models.Task, error)
 	GetCommentImage(context.Context, identity.Actor, models.GetCommentImageIn) (models.CommentImageData, error)
 	GetTaskOrder(context.Context, identity.Actor) (models.TaskOrder, error)
 	SetTaskOrder(context.Context, identity.Actor, *models.SetTaskOrderIn) (models.TaskOrder, error)

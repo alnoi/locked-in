@@ -21,6 +21,7 @@ import (
 	commentimagerepo "github.com/alnoi/locked-in/backend/internal/tracker/repository/postgres/comment_image"
 	linksrepo "github.com/alnoi/locked-in/backend/internal/tracker/repository/postgres/links"
 	listrepo "github.com/alnoi/locked-in/backend/internal/tracker/repository/postgres/list"
+	recurrencerepo "github.com/alnoi/locked-in/backend/internal/tracker/repository/postgres/recurrence"
 	tagrepo "github.com/alnoi/locked-in/backend/internal/tracker/repository/postgres/tag"
 	taskrepo "github.com/alnoi/locked-in/backend/internal/tracker/repository/postgres/task"
 	taskorderrepo "github.com/alnoi/locked-in/backend/internal/tracker/repository/postgres/task_order"
@@ -70,7 +71,7 @@ func New(ctx context.Context, settings config.Config) (*App, error) {
 	comments := commentrepo.New(getter)
 	commentImages := commentimagerepo.New(getter)
 	links := linksrepo.New(getter)
-	core := usecase.New(usecase.Dependencies{TaskOrders: taskOrders, Boards: boards, Lists: lists, Tags: tags, Tasks: tasks, Comments: comments, CommentImages: commentImages, Links: links, Transactions: transactions})
+	core := usecase.New(usecase.Dependencies{Recurrences: recurrencerepo.New(getter), TaskOrders: taskOrders, Boards: boards, Lists: lists, Tags: tags, Tasks: tasks, Comments: comments, CommentImages: commentImages, Links: links, Transactions: transactions})
 	authorized := usecase.NewAuthorized(core)
 	sessions := sessionrepo.New(getter)
 	identity := identityusecase.New(users, sessions, core, transactions)

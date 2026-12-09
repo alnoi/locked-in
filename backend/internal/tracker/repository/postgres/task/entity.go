@@ -9,6 +9,7 @@ import (
 )
 
 type entity struct {
+	DeadlineTimeZone      string              `db:"deadline_time_zone"`
 	IsProject             bool                `db:"is_project"`
 	ReminderMode          models.ReminderMode `db:"reminder_mode"`
 	ReminderMinutesBefore int                 `db:"reminder_minutes_before"`

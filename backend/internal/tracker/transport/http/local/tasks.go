@@ -1,6 +1,8 @@
 package local
 
 import (
+	"time"
+
 	tracker_genapi "github.com/alnoi/locked-in/backend/generated/service/tracker"
 	"github.com/alnoi/locked-in/backend/internal/app/apperr"
 	apphttp "github.com/alnoi/locked-in/backend/internal/app/http"
@@ -75,7 +77,18 @@ func (h *Handlers) DeleteTask(c *gin.Context, id uuid.UUID) {
 	c.Status(204)
 }
 func (h *Handlers) CompleteTask(c *gin.Context, id uuid.UUID) {
-	out, err := h.usecase.SetTaskCompleted(c.Request.Context(), h.actor(c), &models.SetTaskCompletedIn{ID: id, Completed: true})
+	var in tracker_genapi.TaskCompletionIn
+	if c.Request.ContentLength != 0 {
+		if err := apphttp.DecodeJSON(c, &in); err != nil {
+			apperr.WriteError(c, err)
+			return
+		}
+	}
+	if in.CompletedAt != nil && in.CompletedAt.After(time.Now().Add(5*time.Minute)) {
+		apperr.WriteError(c, apperr.ErrValidation())
+		return
+	}
+	out, err := h.usecase.SetTaskCompleted(c.Request.Context(), h.actor(c), &models.SetTaskCompletedIn{ID: id, Completed: true, CompletedAt: in.CompletedAt})
 	if err != nil {
 		apperr.WriteError(c, err)
 		return

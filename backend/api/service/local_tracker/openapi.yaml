@@ -987,6 +987,16 @@
               }
             }
           }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskCompletionIn"
+              }
+            }
+          }
         }
       }
     },
@@ -1666,6 +1676,55 @@
           }
         ]
       }
+    },
+    "/api/v1/tasks/{id}/recurrence-action": {
+      "post": {
+        "operationId": "TaskRecurrenceAction",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecurrenceActionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed recurrence occurrence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid recurrence action"
+          },
+          "404": {
+            "description": "Task not found"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1943,6 +2002,9 @@
               "format": "uuid"
             },
             "description": "Собственные теги задачи."
+          },
+          "recurrence": {
+            "$ref": "#/components/schemas/TaskRecurrence"
           }
         },
         "required": [
@@ -2021,6 +2083,9 @@
               "format": "uuid"
             },
             "description": "Собственные теги задачи."
+          },
+          "recurrence": {
+            "$ref": "#/components/schemas/RecurrenceRule"
           }
         },
         "required": [
@@ -2109,6 +2174,15 @@
               "format": "uuid"
             },
             "description": "Собственные теги задачи."
+          },
+          "recurrence": {
+            "$ref": "#/components/schemas/RecurrenceRule"
+          },
+          "recurrenceScope": {
+            "type": "string"
+          },
+          "clearRecurrence": {
+            "type": "boolean"
           }
         }
       },
@@ -2544,6 +2618,125 @@
           }
         },
         "description": "A note attachment of any file type; the legacy image field name is kept for compatibility. Up to 5 MiB per new file, 5 files and 25 MiB per note. Older retained files remain accessible."
+      },
+      "RecurrenceRule": {
+        "type": "object",
+        "required": [
+          "id",
+          "mode",
+          "frequency",
+          "interval",
+          "startDate",
+          "timeZone"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "x-go-name": "ID"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "frequency": {
+            "type": "string"
+          },
+          "interval": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          },
+          "weekdays": {
+            "type": "array",
+            "maxItems": 7,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            }
+          },
+          "startDate": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "endDate": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          }
+        }
+      },
+      "TaskRecurrence": {
+        "type": "object",
+        "required": [
+          "seriesID",
+          "rule",
+          "date",
+          "index",
+          "skipped",
+          "exception",
+          "active"
+        ],
+        "properties": {
+          "seriesID": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/RecurrenceRule"
+          },
+          "date": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "boolean"
+          },
+          "exception": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "template": {
+            "$ref": "#/components/schemas/TaskOut"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RecurrenceActionIn": {
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TaskCompletionIn": {
+        "type": "object",
+        "properties": {
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     },
     "securitySchemes": {

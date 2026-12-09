@@ -7,6 +7,8 @@ import (
 )
 
 type Task struct {
+	Recurrence            *TaskRecurrence
+	DeadlineTimeZone      string
 	IsProject             bool
 	ID                    uuid.UUID
 	OwnerID               uuid.UUID
