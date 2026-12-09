@@ -257,8 +257,10 @@ func (u *UseCase) RestoreTask(ctx context.Context, scope *uuid.UUID, id uuid.UUI
 		if err := u.validateTask(ctx, scope, value); err != nil {
 			return err
 		}
-		if err := u.recurrenceCompletion(ctx, scope, value, !value.Completed, nil); err != nil {
-			return err
+		if !value.Completed {
+			if err := u.recurrenceCompletion(ctx, scope, value, true, nil); err != nil {
+				return err
+			}
 		}
 		result, err = u.GetTask(ctx, scope, id)
 		return err

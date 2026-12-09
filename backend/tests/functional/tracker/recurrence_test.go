@@ -331,3 +331,17 @@ func TestRecurrenceWeeklyStartsOnSelectedWeekday(t *testing.T) {
 		t.Fatal("weekly cadence drifted")
 	}
 }
+
+func TestRecurrenceRestorePreservesCompletionTime(t *testing.T) {
+	f := newTagFixture(t)
+	root := f.request(t, "POST", "/tasks", map[string]any{"title": "Restore history", "recurrence": recurrenceRule("completion", 2)}, 201)
+	id := root["id"].(string)
+	when := time.Now().UTC().AddDate(0, 0, -2).Truncate(time.Second)
+	f.request(t, "POST", "/tasks/"+id+"/complete", map[string]any{"completedAt": when.Format(time.RFC3339)}, 200)
+	f.request(t, "DELETE", "/tasks/"+id, nil, 204)
+	restored := f.request(t, "POST", "/tasks/"+id+"/restore", nil, 200)
+	actual, err := time.Parse(time.RFC3339, restored["recurrence"].(map[string]any)["completedAt"].(string))
+	if err != nil || !actual.Equal(when) {
+		t.Fatal("restoring completed occurrence changed historical completion time")
+	}
+}
