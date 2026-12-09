@@ -88,7 +88,7 @@ func (u *UseCase) CreateTask(ctx context.Context, scope *uuid.UUID, in *models.C
 		in.TagIDs = domain.ResolveOwnTaskTags(models.TaskTagSelection{
 			RequestedTagIDs: &in.TagIDs, OwnTagIDs: in.OwnTagIDs, ParentTagIDs: parent.TagIDs,
 		})
-		value := models.Task{IsProject: in.IsProject, Title: in.Title, Description: in.Description, ListID: in.ListID, ParentID: in.ParentID, DeadlineDate: in.DeadlineDate, DeadlineAt: in.DeadlineAt, PlannedAt: in.PlannedAt, DurationMinutes: in.DurationMinutes, ReminderMode: in.ReminderMode, ReminderMinutesBefore: in.ReminderMinutesBefore, OwnTagIDs: in.TagIDs, TagIDs: domain.InheritProjectTags(in.TagIDs, parent.TagIDs)}
+		value := models.Task{IsProject: in.IsProject, Title: in.Title, Description: in.Description, ListID: in.ListID, ParentID: in.ParentID, DeadlineDate: in.DeadlineDate, DeadlineAt: in.DeadlineAt, PlannedDate: in.PlannedDate, PlannedAt: in.PlannedAt, DurationMinutes: in.DurationMinutes, ReminderMode: in.ReminderMode, ReminderMinutesBefore: in.ReminderMinutesBefore, OwnTagIDs: in.TagIDs, TagIDs: domain.InheritProjectTags(in.TagIDs, parent.TagIDs)}
 		if err := u.validateTask(ctx, scope, value); err != nil {
 			return err
 		}
@@ -119,6 +119,9 @@ func (u *UseCase) UpdateTask(ctx context.Context, scope *uuid.UUID, in *models.U
 		}
 		value, err := domain.ApplyTaskUpdate(current, in)
 		if err != nil {
+			return err
+		}
+		if err := domain.ValidateRecurrenceDateUpdate(current, value, in.ClearRecurrence); err != nil {
 			return err
 		}
 		var parent models.Task

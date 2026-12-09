@@ -2005,6 +2005,10 @@
           },
           "recurrence": {
             "$ref": "#/components/schemas/TaskRecurrence"
+          },
+          "plannedDate": {
+            "type": "string",
+            "description": "Calendar planning date without time, YYYY-MM-DD. Mutually exclusive with plannedAt."
           }
         },
         "required": [
@@ -2086,6 +2090,10 @@
           },
           "recurrence": {
             "$ref": "#/components/schemas/RecurrenceRule"
+          },
+          "plannedDate": {
+            "type": "string",
+            "description": "Calendar planning date without time, YYYY-MM-DD. Mutually exclusive with plannedAt."
           }
         },
         "required": [
@@ -2182,6 +2190,13 @@
             "type": "string"
           },
           "clearRecurrence": {
+            "type": "boolean"
+          },
+          "plannedDate": {
+            "type": "string",
+            "description": "Calendar planning date without time, YYYY-MM-DD. Mutually exclusive with plannedAt."
+          },
+          "clearPlannedDate": {
             "type": "boolean"
           }
         }

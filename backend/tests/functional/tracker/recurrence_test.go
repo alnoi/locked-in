@@ -93,7 +93,7 @@ func TestCompletionRecurrenceAndUndo(t *testing.T) {
 	f := newTagFixture(t)
 	rule := recurrenceRule("completion", 3)
 	rule["interval"] = 7
-	root := f.request(t, "POST", "/tasks", map[string]any{"title": "Clean", "recurrence": rule}, 201)
+	root := f.request(t, "POST", "/tasks", map[string]any{"plannedDate": time.Now().UTC().Format("2006-01-02"), "title": "Clean", "recurrence": rule}, 201)
 	id := root["id"].(string)
 	if len(recurrenceTasks(t, f)) != 1 {
 		t.Fatal("completion rule created future too early")
@@ -129,7 +129,7 @@ func TestCompletionRecurrenceAndUndo(t *testing.T) {
 func TestRecurrenceSkipStopAndIsolation(t *testing.T) {
 	f := newTagFixture(t)
 	rule := recurrenceRule("schedule", 3)
-	root := f.request(t, "POST", "/tasks", map[string]any{"title": "Repeat", "recurrence": rule}, 201)
+	root := f.request(t, "POST", "/tasks", map[string]any{"plannedDate": time.Now().UTC().Format("2006-01-02"), "title": "Repeat", "recurrence": rule}, 201)
 	id := root["id"].(string)
 	skipped := f.request(t, "POST", "/tasks/"+id+"/recurrence-action", map[string]any{"action": "skip"}, 200)
 	if skipped["recurrence"].(map[string]any)["skipped"] != true || skipped["completed"] == true {
@@ -143,7 +143,7 @@ func TestRecurrenceSkipStopAndIsolation(t *testing.T) {
 	other := *f
 	other.accessToken = registered["accessToken"].(string)
 	other.request(t, "POST", "/tasks/"+id+"/recurrence-action", map[string]any{"action": "skip"}, 404)
-	other.request(t, "POST", "/tasks", map[string]any{"title": "Stolen rule", "recurrence": rule}, 409)
+	other.request(t, "POST", "/tasks", map[string]any{"plannedDate": time.Now().UTC().Format("2006-01-02"), "title": "Stolen rule", "recurrence": rule}, 409)
 	if len(recurrenceTasks(t, &other)) != 0 {
 		t.Fatal("foreign series left a task")
 	}
@@ -155,7 +155,7 @@ func TestRecurrenceSkipStopAndIsolation(t *testing.T) {
 }
 func TestDeletedOccurrenceDoesNotReturn(t *testing.T) {
 	f := newTagFixture(t)
-	root := f.request(t, "POST", "/tasks", map[string]any{"title": "Repeat", "recurrence": recurrenceRule("schedule", 3)}, 201)
+	root := f.request(t, "POST", "/tasks", map[string]any{"plannedDate": time.Now().UTC().Format("2006-01-02"), "title": "Repeat", "recurrence": recurrenceRule("schedule", 3)}, 201)
 	items := recurrenceTasks(t, f)
 	id := items[1]["id"].(string)
 	f.request(t, "DELETE", "/tasks/"+id, nil, 204)
@@ -179,24 +179,24 @@ func TestRecurrenceLimitsAndValidation(t *testing.T) {
 		for key, value := range change {
 			rule[key] = value
 		}
-		f.request(t, "POST", "/tasks", map[string]any{"title": "Invalid", "recurrence": rule}, 400)
+		f.request(t, "POST", "/tasks", map[string]any{"plannedDate": time.Now().UTC().Format("2006-01-02"), "title": "Invalid", "recurrence": rule}, 400)
 	}
 	if len(recurrenceTasks(t, f)) != 0 {
 		t.Fatal("invalid recurrence left records")
 	}
 	rule := recurrenceRule("schedule", 1)
-	f.request(t, "POST", "/tasks", map[string]any{"title": "Only once", "recurrence": rule}, 201)
+	f.request(t, "POST", "/tasks", map[string]any{"plannedDate": time.Now().UTC().Format("2006-01-02"), "title": "Only once", "recurrence": rule}, 201)
 	if len(recurrenceTasks(t, f)) != 1 {
 		t.Fatal("count=1 generated more occurrences")
 	}
 	rule = recurrenceRule("schedule", 3)
 	delete(rule, "count")
 	rule["endDate"] = time.Now().UTC().AddDate(0, 0, 2).Format("2006-01-02")
-	f.request(t, "POST", "/tasks", map[string]any{"title": "End date", "recurrence": rule}, 201)
+	f.request(t, "POST", "/tasks", map[string]any{"plannedDate": time.Now().UTC().Format("2006-01-02"), "title": "End date", "recurrence": rule}, 201)
 	if len(recurrenceTasks(t, f)) != 4 {
 		t.Fatal("end date is not inclusive")
 	}
-	f.request(t, "POST", "/tasks", map[string]any{"title": "Project", "isProject": true, "recurrence": recurrenceRule("schedule", 2)}, 400)
+	f.request(t, "POST", "/tasks", map[string]any{"plannedDate": time.Now().UTC().Format("2006-01-02"), "title": "Project", "isProject": true, "recurrence": recurrenceRule("schedule", 2)}, 400)
 }
 func TestRecurrenceProjectDeadlineAndResume(t *testing.T) {
 	f := newTagFixture(t)
@@ -206,7 +206,7 @@ func TestRecurrenceProjectDeadlineAndResume(t *testing.T) {
 	projectID := project["id"].(string)
 	tag := f.request(t, "POST", "/tags", map[string]any{"name": "Inherited"}, 201)["id"].(string)
 	f.request(t, "PATCH", "/tasks/"+projectID, map[string]any{"ownTagIDs": []string{tag}}, 200)
-	f.request(t, "POST", "/tasks", map[string]any{"title": "Daily", "parentID": projectID, "recurrence": recurrenceRule("schedule", 5)}, 201)
+	f.request(t, "POST", "/tasks", map[string]any{"plannedDate": time.Now().UTC().Format("2006-01-02"), "title": "Daily", "parentID": projectID, "recurrence": recurrenceRule("schedule", 5)}, 201)
 	check := func(expected int) {
 		t.Helper()
 		n := 0
@@ -231,7 +231,7 @@ func TestRecurrenceProjectDeadlineAndResume(t *testing.T) {
 }
 func TestRecurrenceDeleteRestoreCompletion(t *testing.T) {
 	f := newTagFixture(t)
-	root := f.request(t, "POST", "/tasks", map[string]any{"title": "Repeat", "recurrence": recurrenceRule("completion", 3)}, 201)
+	root := f.request(t, "POST", "/tasks", map[string]any{"plannedDate": time.Now().UTC().Format("2006-01-02"), "title": "Repeat", "recurrence": recurrenceRule("completion", 3)}, 201)
 	id := root["id"].(string)
 	f.request(t, "DELETE", "/tasks/"+id, nil, 204)
 	items := recurrenceTasks(t, f)
@@ -279,7 +279,7 @@ func TestRecurrenceMigrationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.request(t, "GET", "/tasks/"+task["id"].(string), nil, 200)
-	f.request(t, "POST", "/tasks", map[string]any{"title": "New series after migration", "recurrence": recurrenceRule("schedule", 2)}, 201)
+	f.request(t, "POST", "/tasks", map[string]any{"plannedDate": time.Now().UTC().Format("2006-01-02"), "title": "New series after migration", "recurrence": recurrenceRule("schedule", 2)}, 201)
 	if len(recurrenceTasks(t, f)) != 3 {
 		t.Fatal("reapplied migrations are unusable")
 	}
@@ -287,7 +287,7 @@ func TestRecurrenceMigrationLifecycle(t *testing.T) {
 
 func TestRecurrenceDeleteFutureUndoPreservesExceptions(t *testing.T) {
 	f := newTagFixture(t)
-	root := f.request(t, "POST", "/tasks", map[string]any{"title": "Repeat", "recurrence": recurrenceRule("schedule", 4)}, 201)
+	root := f.request(t, "POST", "/tasks", map[string]any{"plannedDate": time.Now().UTC().Format("2006-01-02"), "title": "Repeat", "recurrence": recurrenceRule("schedule", 4)}, 201)
 	items := recurrenceTasks(t, f)
 	selected := items[1]["id"].(string)
 	exception := items[2]["id"].(string)
@@ -334,7 +334,7 @@ func TestRecurrenceWeeklyStartsOnSelectedWeekday(t *testing.T) {
 
 func TestRecurrenceRestorePreservesCompletionTime(t *testing.T) {
 	f := newTagFixture(t)
-	root := f.request(t, "POST", "/tasks", map[string]any{"title": "Restore history", "recurrence": recurrenceRule("completion", 2)}, 201)
+	root := f.request(t, "POST", "/tasks", map[string]any{"plannedDate": time.Now().UTC().Format("2006-01-02"), "title": "Restore history", "recurrence": recurrenceRule("completion", 2)}, 201)
 	id := root["id"].(string)
 	when := time.Now().UTC().AddDate(0, 0, -2).Truncate(time.Second)
 	f.request(t, "POST", "/tasks/"+id+"/complete", map[string]any{"completedAt": when.Format(time.RFC3339)}, 200)

@@ -21,6 +21,7 @@ type entity struct {
 	ParentID              *uuid.UUID          `db:"parent_id"`
 	DeadlineDate          *time.Time          `db:"deadline_date"`
 	DeadlineAt            *time.Time          `db:"deadline_at"`
+	PlannedDate           *time.Time          `db:"planned_date"`
 	PlannedAt             *time.Time          `db:"planned_at"`
 	DurationMinutes       *int                `db:"duration_minutes"`
 	Completed             bool                `db:"completed"`

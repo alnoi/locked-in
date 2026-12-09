@@ -18,6 +18,7 @@ type Task struct {
 	ParentID              *uuid.UUID
 	DeadlineDate          *string
 	DeadlineAt            *time.Time
+	PlannedDate           *string
 	PlannedAt             *time.Time
 	DurationMinutes       *int
 	ReminderMode          ReminderMode

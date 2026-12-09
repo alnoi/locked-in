@@ -32,7 +32,13 @@ func (u *UseCase) configureRecurrence(ctx context.Context, scope *uuid.UUID, tas
 	if err := models.ValidateRecurrence(*rule); err != nil {
 		return task, err
 	}
-	normalized := domain.NormalizeRecurrenceRule(*rule)
+	configured := *rule
+	anchor, err := domain.RecurrenceAnchorDate(task, configured.TimeZone)
+	if err != nil {
+		return task, err
+	}
+	configured.StartDate = anchor
+	normalized := domain.NormalizeRecurrenceRule(configured)
 	rule = &normalized
 	if err := models.ValidateRecurrence(*rule); err != nil {
 		return task, err
@@ -50,17 +56,7 @@ func (u *UseCase) configureRecurrence(ctx context.Context, scope *uuid.UUID, tas
 	if err := u.stopRecurrence(ctx, scope, task, false); err != nil {
 		return task, err
 	}
-	location, _ := time.LoadLocation(rule.TimeZone)
-	base := rule.StartDate
-	if task.Recurrence != nil {
-		base = task.Recurrence.Date
-	} else if task.PlannedAt != nil {
-		base = task.PlannedAt.In(location).Format("2006-01-02")
-	} else if task.DeadlineAt != nil {
-		base = task.DeadlineAt.In(location).Format("2006-01-02")
-	} else if task.DeadlineDate != nil {
-		base = *task.DeadlineDate
-	}
+	base := anchor
 	if base != rule.StartDate {
 		shiftedRule := *rule
 		shiftedRule.StartDate = base

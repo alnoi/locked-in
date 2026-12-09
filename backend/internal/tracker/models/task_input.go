@@ -17,6 +17,7 @@ type CreateTaskIn struct {
 	ParentID              *uuid.UUID
 	DeadlineDate          *string
 	DeadlineAt            *time.Time
+	PlannedDate           *string
 	PlannedAt             *time.Time
 	DurationMinutes       *int
 	ReminderMode          ReminderMode
@@ -37,6 +38,7 @@ type UpdateTaskIn struct {
 	ParentID              *uuid.UUID
 	DeadlineDate          *string
 	DeadlineAt            *time.Time
+	PlannedDate           *string
 	PlannedAt             *time.Time
 	DurationMinutes       *int
 	ReminderMode          *ReminderMode
@@ -48,6 +50,7 @@ type UpdateTaskIn struct {
 	ClearParentID         bool
 	ClearDeadlineDate     bool
 	ClearDeadlineAt       bool
+	ClearPlannedDate      bool
 	ClearPlannedAt        bool
 	ClearDurationMinutes  bool
 }

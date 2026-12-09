@@ -143,7 +143,7 @@ func (u *UseCase) createOccurrence(ctx context.Context, scope *uuid.UUID, series
 		}
 		inherited = parent.TagIDs
 	}
-	value := models.Task{Title: in.Title, Description: in.Description, ListID: in.ListID, ParentID: in.ParentID, DeadlineDate: in.DeadlineDate, DeadlineAt: in.DeadlineAt, PlannedAt: in.PlannedAt, DurationMinutes: in.DurationMinutes, ReminderMode: in.ReminderMode, ReminderMinutesBefore: in.ReminderMinutesBefore, OwnTagIDs: in.TagIDs, TagIDs: domain.InheritProjectTags(in.TagIDs, inherited)}
+	value := models.Task{Title: in.Title, Description: in.Description, ListID: in.ListID, ParentID: in.ParentID, DeadlineDate: in.DeadlineDate, DeadlineAt: in.DeadlineAt, PlannedDate: in.PlannedDate, PlannedAt: in.PlannedAt, DurationMinutes: in.DurationMinutes, ReminderMode: in.ReminderMode, ReminderMinutesBefore: in.ReminderMinutesBefore, OwnTagIDs: in.TagIDs, TagIDs: domain.InheritProjectTags(in.TagIDs, inherited)}
 	if in.ParentID != nil {
 		parent, err := u.GetTask(ctx, scope, *in.ParentID)
 		if err != nil {
@@ -172,7 +172,7 @@ func (u *UseCase) createOccurrence(ctx context.Context, scope *uuid.UUID, series
 	return u.dependencies.Recurrences.PutOccurrence(ctx, scope, models.TaskOccurrence{OwnerID: *scope, TaskID: task.ID, SeriesID: series.ID, Index: index, Date: date})
 }
 func recurrenceTaskPatch(in models.CreateTaskIn) models.UpdateTaskIn {
-	return models.UpdateTaskIn{Title: &in.Title, Description: in.Description, ClearDescription: in.Description == nil, ListID: in.ListID, ClearListID: in.ListID == nil, ParentID: in.ParentID, ClearParentID: in.ParentID == nil, DeadlineDate: in.DeadlineDate, ClearDeadlineDate: in.DeadlineDate == nil, DeadlineAt: in.DeadlineAt, ClearDeadlineAt: in.DeadlineAt == nil, PlannedAt: in.PlannedAt, ClearPlannedAt: in.PlannedAt == nil, DurationMinutes: in.DurationMinutes, ClearDurationMinutes: in.DurationMinutes == nil, ReminderMode: &in.ReminderMode, ReminderMinutesBefore: &in.ReminderMinutesBefore, OwnTagIDs: in.OwnTagIDs}
+	return models.UpdateTaskIn{Title: &in.Title, Description: in.Description, ClearDescription: in.Description == nil, ListID: in.ListID, ClearListID: in.ListID == nil, ParentID: in.ParentID, ClearParentID: in.ParentID == nil, DeadlineDate: in.DeadlineDate, ClearDeadlineDate: in.DeadlineDate == nil, DeadlineAt: in.DeadlineAt, ClearDeadlineAt: in.DeadlineAt == nil, PlannedDate: in.PlannedDate, PlannedAt: in.PlannedAt, ClearPlannedDate: in.PlannedDate == nil, ClearPlannedAt: in.PlannedAt == nil, DurationMinutes: in.DurationMinutes, ClearDurationMinutes: in.DurationMinutes == nil, ReminderMode: &in.ReminderMode, ReminderMinutesBefore: &in.ReminderMinutesBefore, OwnTagIDs: in.OwnTagIDs}
 }
 func (u *UseCase) advanceCompletionSeries(ctx context.Context, scope *uuid.UUID, series *models.TaskSeries, occ models.TaskOccurrence, completed time.Time) error {
 	if !series.Active || series.Rule.Mode != "completion" || series.Cursor != occ.Index+1 {

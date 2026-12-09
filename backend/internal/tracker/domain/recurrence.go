@@ -81,9 +81,15 @@ func RecurrenceTask(template models.Task, rule models.RecurrenceRule, date strin
 		text := value.AddDate(0, 0, days).Format("2006-01-02")
 		due = &text
 	}
+	var plannedDate *string
+	if template.PlannedDate != nil {
+		value, _ := time.Parse("2006-01-02", *template.PlannedDate)
+		text := value.AddDate(0, 0, days).Format("2006-01-02")
+		plannedDate = &text
+	}
 	own := append([]uuid.UUID(nil), template.OwnTagIDs...)
 	return models.CreateTaskIn{Title: template.Title, Description: template.Description, ListID: template.ListID, ParentID: template.ParentID,
-		DeadlineDate: due, DeadlineAt: shift(template.DeadlineAt), PlannedAt: shift(template.PlannedAt), DurationMinutes: template.DurationMinutes,
+		DeadlineDate: due, DeadlineAt: shift(template.DeadlineAt), PlannedDate: plannedDate, PlannedAt: shift(template.PlannedAt), DurationMinutes: template.DurationMinutes,
 		ReminderMode: template.ReminderMode, ReminderMinutesBefore: template.ReminderMinutesBefore, TagIDs: own, OwnTagIDs: &own}
 }
 func clampedMonth(date time.Time, months int) time.Time {
