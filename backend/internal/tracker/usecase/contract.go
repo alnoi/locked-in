@@ -84,4 +84,6 @@ type calendarBlockRepository interface {
 	UpdateCalendarBlock(context.Context, *uuid.UUID, models.UpdateCalendarBlockIn) (models.CalendarBlock, error)
 	DeleteCalendarBlock(context.Context, *uuid.UUID, uuid.UUID) error
 	RestoreCalendarBlock(context.Context, *uuid.UUID, uuid.UUID) (models.CalendarBlock, error)
+	SetCalendarBlockException(context.Context, *uuid.UUID, models.CalendarBlockExceptionInput) error
+	DeleteCalendarBlockException(context.Context, *uuid.UUID, models.CalendarBlockExceptionFilters) error
 }

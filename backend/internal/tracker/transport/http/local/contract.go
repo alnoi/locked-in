@@ -15,6 +15,8 @@ type trackerUseCase interface {
 	UpdateCalendarBlock(context.Context, identity.Actor, models.UpdateCalendarBlockIn) (models.CalendarBlock, error)
 	DeleteCalendarBlock(context.Context, identity.Actor, uuid.UUID) error
 	RestoreCalendarBlock(context.Context, identity.Actor, uuid.UUID) (models.CalendarBlock, error)
+	SetCalendarBlockException(context.Context, identity.Actor, models.CalendarBlockExceptionInput) (models.CalendarBlock, error)
+	DeleteCalendarBlockException(context.Context, identity.Actor, models.CalendarBlockExceptionFilters) (models.CalendarBlock, error)
 	RecurrenceAction(context.Context, identity.Actor, uuid.UUID, string, *time.Time) (models.Task, error)
 	GetCommentImage(context.Context, identity.Actor, models.GetCommentImageIn) (models.CommentImageData, error)
 	GetTaskOrder(context.Context, identity.Actor) (models.TaskOrder, error)

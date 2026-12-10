@@ -1902,6 +1902,108 @@
           }
         ]
       }
+    },
+    "/api/v1/calendar-blocks/{id}/occurrences/{date}": {
+      "put": {
+        "operationId": "SetCalendarBlockException",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "x-go-name": "ID"
+            }
+          },
+          {
+            "name": "date",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarBlockExceptionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Календарный блок с исключениями.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarBlockOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Operation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "DeleteCalendarBlockException",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "x-go-name": "ID"
+            }
+          },
+          {
+            "name": "date",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Календарный блок с исключениями.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarBlockOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Operation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3067,6 +3169,12 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "exceptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalendarBlockException"
+            }
           }
         },
         "required": [
@@ -3078,7 +3186,8 @@
           "id",
           "weekdays",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "exceptions"
         ]
       },
       "GetCalendarBlocksOut": {
@@ -3098,6 +3207,42 @@
           "items",
           "total"
         ]
+      },
+      "CalendarBlockException": {
+        "type": "object",
+        "required": [
+          "occurrenceDate",
+          "startsAt",
+          "durationMinutes"
+        ],
+        "properties": {
+          "occurrenceDate": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMinutes": {
+            "type": "integer"
+          }
+        }
+      },
+      "CalendarBlockExceptionInput": {
+        "type": "object",
+        "required": [
+          "startsAt",
+          "durationMinutes"
+        ],
+        "properties": {
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMinutes": {
+            "type": "integer"
+          }
+        }
       }
     },
     "securitySchemes": {

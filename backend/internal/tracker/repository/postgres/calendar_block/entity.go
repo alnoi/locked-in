@@ -6,6 +6,12 @@ import (
 	"github.com/google/uuid"
 )
 
+type exceptionEntity struct {
+	BlockID         uuid.UUID `db:"block_id"`
+	Date            time.Time `db:"occurrence_date"`
+	StartsAt        time.Time `db:"starts_at"`
+	DurationMinutes int       `db:"duration_minutes"`
+}
 type entity struct {
 	ID              uuid.UUID `db:"id"`
 	OwnerID         uuid.UUID `db:"owner_id"`

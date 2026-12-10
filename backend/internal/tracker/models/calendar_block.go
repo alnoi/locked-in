@@ -15,6 +15,7 @@ type CalendarBlockInput struct {
 	TimeZone        string
 }
 type CalendarBlock struct {
+	Exceptions []CalendarBlockException
 	CalendarBlockInput
 	ID        uuid.UUID
 	OwnerID   uuid.UUID

@@ -17,5 +17,9 @@ func mapCalendarBlockOut(value models.CalendarBlock) tracker_genapi.CalendarBloc
 	if weekdays == nil {
 		weekdays = []int{}
 	}
-	return tracker_genapi.CalendarBlockOut{ID: value.ID, Title: value.Title, Kind: tracker_genapi.CalendarBlockOutKind(value.Kind), StartsAt: value.StartsAt, DurationMinutes: value.DurationMinutes, Weekdays: weekdays, TimeZone: value.TimeZone, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt}
+	exceptions := make([]tracker_genapi.CalendarBlockException, 0, len(value.Exceptions))
+	for _, exception := range value.Exceptions {
+		exceptions = append(exceptions, tracker_genapi.CalendarBlockException{OccurrenceDate: exception.OccurrenceDate, StartsAt: exception.StartsAt, DurationMinutes: exception.DurationMinutes})
+	}
+	return tracker_genapi.CalendarBlockOut{Exceptions: exceptions, ID: value.ID, Title: value.Title, Kind: tracker_genapi.CalendarBlockOutKind(value.Kind), StartsAt: value.StartsAt, DurationMinutes: value.DurationMinutes, Weekdays: weekdays, TimeZone: value.TimeZone, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt}
 }

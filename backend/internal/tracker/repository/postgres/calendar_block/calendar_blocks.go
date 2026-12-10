@@ -27,7 +27,7 @@ func (r *Repository) GetCalendarBlocks(ctx context.Context, in models.CalendarBl
 	if err != nil {
 		return nil, fmt.Errorf("GetCalendarBlocks: %w", err)
 	}
-	return entitiesToModels(values), nil
+	return r.withExceptions(ctx, in.Scope, entitiesToModels(values))
 }
 func (r *Repository) CreateCalendarBlock(ctx context.Context, in models.CreateCalendarBlockIn) (models.CalendarBlock, error) {
 	id := uuid.New()
@@ -73,5 +73,10 @@ func (r *Repository) write(ctx context.Context, query string, args pgx.NamedArgs
 	if err != nil {
 		return models.CalendarBlock{}, fmt.Errorf("write: %w", apperr.HandleConstraintViolation(err))
 	}
-	return entityToModel(value), nil
+	block := entityToModel(value)
+	values, err := r.withExceptions(ctx, &block.OwnerID, []models.CalendarBlock{block})
+	if err != nil {
+		return models.CalendarBlock{}, err
+	}
+	return values[0], nil
 }
