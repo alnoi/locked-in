@@ -42,11 +42,11 @@ func whereClause(filters models.GetTasksFilters) (string, pgx.NamedArgs) {
 		args["tag_ids"] = filters.TagIDs
 	}
 	if filters.PlannedFrom != nil {
-		conditions = append(conditions, "((t.duration_minutes IS NULL AND t.planned_at >= @planned_from) OR (t.planned_at + t.duration_minutes*interval '1 minute') > @planned_from)")
+		conditions = append(conditions, "(((t.duration_minutes IS NULL AND t.planned_at >= @planned_from) OR (t.planned_at + t.duration_minutes*interval '1 minute') > @planned_from) OR (((t.planned_date+1)::timestamp AT TIME ZONE (SELECT COALESCE(NULLIF(owner.time_zone,''),'UTC') FROM users owner WHERE owner.id=t.owner_id)) > @planned_from))")
 		args["planned_from"] = filters.PlannedFrom
 	}
 	if filters.PlannedTo != nil {
-		conditions = append(conditions, "t.planned_at < @planned_to")
+		conditions = append(conditions, "(t.planned_at < @planned_to OR ((t.planned_date::timestamp AT TIME ZONE (SELECT COALESCE(NULLIF(owner.time_zone,''),'UTC') FROM users owner WHERE owner.id=t.owner_id)) < @planned_to))")
 		args["planned_to"] = filters.PlannedTo
 	}
 	if filters.CreatedAtFrom != nil {
@@ -73,7 +73,7 @@ func selectQuery(filters models.GetTasksFilters) (string, pgx.NamedArgs) {
 	} else {
 		order += " ASC"
 	}
-	query := "-- selectTasks\nSELECT t.is_project, t.id, t.owner_id, t.title, t.description, t.list_id, t.parent_id, t.deadline_date, t.deadline_at, t.planned_at, t.duration_minutes, t.reminder_mode, t.reminder_minutes_before, t.completed, t.created_at, t.updated_at, ARRAY(SELECT link.tag_id FROM task_tags link JOIN tags tag ON tag.id=link.tag_id AND tag.owner_id=link.owner_id AND tag.deleted_at IS NULL WHERE link.task_id=t.id AND link.owner_id=t.owner_id AND NOT link.is_inherited ORDER BY link.tag_id) AS own_tag_ids, ARRAY(SELECT DISTINCT link.tag_id FROM task_tags link JOIN tags tag ON tag.id=link.tag_id AND tag.owner_id=link.owner_id AND tag.deleted_at IS NULL WHERE (link.task_id=t.id OR (link.task_id=t.parent_id AND EXISTS(SELECT 1 FROM tasks parent WHERE parent.id=t.parent_id AND parent.owner_id=t.owner_id AND parent.deleted_at IS NULL))) AND link.owner_id=t.owner_id AND NOT link.is_inherited ORDER BY link.tag_id) AS tag_ids FROM tasks t WHERE " + where + " ORDER BY " + order + ", t.id"
+	query := "-- selectQuery\nSELECT (SELECT owner.time_zone FROM users owner WHERE owner.id=t.owner_id) AS deadline_time_zone, t.is_project, t.id, t.owner_id, t.title, t.description, t.list_id, t.parent_id, t.deadline_date, t.deadline_at, t.planned_date, t.planned_at, t.duration_minutes, t.reminder_mode, t.reminder_minutes_before, t.completed, t.created_at, t.updated_at, ARRAY(SELECT link.tag_id FROM task_tags link JOIN tags tag ON tag.id=link.tag_id AND tag.owner_id=link.owner_id AND tag.deleted_at IS NULL WHERE link.task_id=t.id AND link.owner_id=t.owner_id AND NOT link.is_inherited ORDER BY link.tag_id) AS own_tag_ids, ARRAY(SELECT DISTINCT link.tag_id FROM task_tags link JOIN tags tag ON tag.id=link.tag_id AND tag.owner_id=link.owner_id AND tag.deleted_at IS NULL WHERE (link.task_id=t.id OR (link.task_id=t.parent_id AND EXISTS(SELECT 1 FROM tasks parent WHERE parent.id=t.parent_id AND parent.owner_id=t.owner_id AND parent.deleted_at IS NULL))) AND link.owner_id=t.owner_id AND NOT link.is_inherited ORDER BY link.tag_id) AS tag_ids FROM tasks t WHERE " + where + " ORDER BY " + order + ", t.id"
 	if filters.Limit != nil {
 		query += " LIMIT @limit"
 		args["limit"] = filters.Limit
@@ -101,6 +101,7 @@ INSERT INTO
     parent_id,
     deadline_date,
     deadline_at,
+    planned_date,
     planned_at,
     duration_minutes,
     reminder_mode,
@@ -117,12 +118,21 @@ VALUES
     @parent_id,
     @deadline_date::text::date,
     @deadline_at,
+    @planned_date::text::date,
     @planned_at,
     @duration_minutes,
     COALESCE(NULLIF(@reminder_mode, ''), 'none'),
     @reminder_minutes_before
   )
 RETURNING
+  (
+    SELECT
+      owner.time_zone
+    FROM
+      users owner
+    WHERE
+      owner.id = t.owner_id
+  ) AS deadline_time_zone,
   t.is_project,
   t.id,
   t.owner_id,
@@ -132,6 +142,7 @@ RETURNING
   t.parent_id,
   t.deadline_date,
   t.deadline_at,
+  t.planned_date,
   t.planned_at,
   t.duration_minutes,
   t.reminder_mode,
@@ -209,8 +220,14 @@ SET
     WHEN @clear_deadline_at THEN NULL
     ELSE COALESCE(@deadline_at, t.deadline_at)
   END,
+  planned_date = CASE
+    WHEN @clear_planned_date
+    OR @planned_at::timestamptz IS NOT NULL THEN NULL
+    ELSE COALESCE(@planned_date::text::date, t.planned_date)
+  END,
   planned_at = CASE
-    WHEN @clear_planned_at THEN NULL
+    WHEN @clear_planned_at
+    OR @planned_date::text IS NOT NULL THEN NULL
     ELSE COALESCE(@planned_at, t.planned_at)
   END,
   duration_minutes = CASE
@@ -228,6 +245,14 @@ WHERE
   AND t.owner_id = @scope
   AND t.deleted_at IS NULL
 RETURNING
+  (
+    SELECT
+      owner.time_zone
+    FROM
+      users owner
+    WHERE
+      owner.id = t.owner_id
+  ) AS deadline_time_zone,
   t.is_project,
   t.id,
   t.owner_id,
@@ -237,6 +262,7 @@ RETURNING
   t.parent_id,
   t.deadline_date,
   t.deadline_at,
+  t.planned_date,
   t.planned_at,
   t.duration_minutes,
   t.reminder_mode,
@@ -308,6 +334,14 @@ WHERE
   AND t.owner_id = @scope
   AND t.deleted_at IS NULL
 RETURNING
+  (
+    SELECT
+      owner.time_zone
+    FROM
+      users owner
+    WHERE
+      owner.id = t.owner_id
+  ) AS deadline_time_zone,
   t.is_project,
   t.id,
   t.owner_id,
@@ -317,6 +351,7 @@ RETURNING
   t.parent_id,
   t.deadline_date,
   t.deadline_at,
+  t.planned_date,
   t.planned_at,
   t.duration_minutes,
   t.reminder_mode,

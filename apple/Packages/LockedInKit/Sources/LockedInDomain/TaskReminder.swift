@@ -25,6 +25,9 @@ public enum TaskReminder {
     let event: Date?
     if let planned = task.plannedAt {
       event = planned
+    } else if let value = task.plannedDate {
+      guard task.reminderMode != .alarm, let day = TaskPlanning.date(value, calendar: calendar) else { return nil }
+      event = calendar.date(bySettingHour: dateOnlyMinutes / 60, minute: dateOnlyMinutes % 60, second: 0, of: day)
     } else if let deadline = task.deadlineAt {
       event = deadline
     } else if let value = task.deadlineDate {

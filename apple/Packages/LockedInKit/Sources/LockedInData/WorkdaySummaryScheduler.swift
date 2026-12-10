@@ -29,8 +29,8 @@ public final class WorkdaySummaryScheduler {
   private func schedule(_ input: Input) async throws {
     let calendar = Calendar.current
     let today = calendar.startOfDay(for: input.now)
-    let grouped = Dictionary(grouping: input.tasks.filter { !$0.completed && ($0.plannedAt ?? .distantPast) >= today }) {
-      calendar.startOfDay(for: $0.plannedAt!)
+    let grouped = Dictionary(grouping: input.tasks.filter { !$0.completed && ($0.plannedDay(calendar: calendar) ?? .distantPast) >= today }) {
+      $0.plannedDay(calendar: calendar)!
     }
     let days = Array(grouped.keys.sorted().prefix(3))
     let requests = await center.pendingNotificationRequests().filter { $0.identifier.hasPrefix(prefix) }

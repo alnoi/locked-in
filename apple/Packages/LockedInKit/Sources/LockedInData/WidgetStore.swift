@@ -16,7 +16,7 @@ public struct WidgetSnapshot: Codable, Sendable {
   public init(snapshot: Snapshot, settings: ConnectionSettings, pendingTaskIDs: Set<UUID> = [],
     theme: String = "system", updatedAt: Date = .now) {
     source = settings.identity; userID = snapshot.user.id; mode = settings.mode
-    serverAddress = settings.serverAddress; tasks = snapshot.tasks; tags = snapshot.tags
+    serverAddress = settings.serverAddress; tasks = snapshot.actionableTasks; tags = snapshot.tags
     self.pendingTaskIDs = pendingTaskIDs; self.theme = theme; self.updatedAt = updatedAt
   }
 }
@@ -90,6 +90,7 @@ public struct WidgetStore: Sendable {
       if let ack = command.acknowledgedTask, value.tasks[index].updatedAt > ack.updatedAt { continue }
       value.tasks[index].completed = true
     }
+    value.tasks = TaskProjects.taskRecords(in: value.tasks)
     return value
   }
   public func saveRemote(_ snapshot: WidgetSnapshot) throws {

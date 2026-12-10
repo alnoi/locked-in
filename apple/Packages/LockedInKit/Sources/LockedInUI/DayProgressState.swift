@@ -23,7 +23,7 @@ final class DayProgressState {
       incompleteToday = []
       celebrationID = nil
     }
-    let values = tasks.filter { WidgetAgenda.needsRescheduling($0, now: now) }
+    let values = TaskProjects.taskRecords(in: tasks).filter { WidgetAgenda.needsRescheduling($0, now: now) }
     overdue = Dictionary(uniqueKeysWithValues: values.map { task in
       let event: String
       if WidgetAgenda.isOverdue(task, now: now) {

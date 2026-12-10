@@ -1,0 +1,12 @@
+{
+  "name": "trackit-landing",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "build": "node build.mjs",
+    "start": "node server.mjs --production",
+    "check": "node --check server.mjs && node --check app.js && node --check copy.mjs && node --check build.mjs"
+  },
+  "engines": { "node": ">=22" }
+}

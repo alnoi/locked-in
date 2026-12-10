@@ -4,11 +4,14 @@ import SwiftUI
 
 struct QuickTaskScrollTarget: Hashable {
   var listID: UUID?
+  var parentID: UUID? = nil
 }
 
 struct QuickTaskCard: View {
+  @Environment(\.mergedTaskCard) private var mergedCard
   @Bindable var model: AppModel
   var listID: UUID?
+  var parentID: UUID? = nil
   var requiredTags: [UUID] = []
   var planForToday = false
   var reveal: () -> Void = {}
@@ -44,7 +47,7 @@ struct QuickTaskCard: View {
                         tagIDs.removeAll { $0 == tag.id }
                       }
                     })
-                ).disabled(requiredTags.contains(tag.id))
+                ).disabled(requiredTags.contains(tag.id) || inheritedTags.contains(tag.id))
               }
             } label: {
               Group {
@@ -54,7 +57,7 @@ struct QuickTaskCard: View {
                   TaskTagStyle.label(model.snapshot.tags.filter { selectedTags.contains($0.id) })
                 }
               }.font(.caption).lineLimit(2)
-            }.menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true)
+            }.font(.caption).menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button {
               Task { await save(draft, keepFocus: true) }
@@ -68,7 +71,7 @@ struct QuickTaskCard: View {
         EditorFooter(message: errorMessage)
       }
     }.padding(.horizontal, 10).padding(.vertical, 8).frame(minHeight: 40)
-      .background(Color.taskCardSurface, in: RoundedRectangle(cornerRadius: 12))
+      .background(mergedCard ? Color.clear : Color.taskCardSurface, in: RoundedRectangle(cornerRadius: 12))
       .contentShape(RoundedRectangle(cornerRadius: 12))
       .onTapGesture { focused = true }
       .background {
@@ -89,11 +92,12 @@ struct QuickTaskCard: View {
     // Wait for the growing editor and newly inserted tasks to finish layout.
     DispatchQueue.main.async { reveal() }
   }
-  private var selectedTags: Set<UUID> { Set(tagIDs).union(requiredTags) }
+  private var inheritedTags: [UUID] { parentID.flatMap { id in model.snapshot.projects.first { $0.id == id }?.tagIDs } ?? [] }
+  private var selectedTags: Set<UUID> { Set(tagIDs).union(requiredTags).union(inheritedTags) }
   private var draft: TaskInput {
     TaskInput(
-      title: title.trimmingCharacters(in: .whitespacesAndNewlines), listID: listID,
-      plannedAt: planForToday ? .now : nil, tagIDs: Array(selectedTags))
+      title: title.trimmingCharacters(in: .whitespacesAndNewlines), listID: listID, parentID: parentID,
+      plannedAt: planForToday ? .now : nil, tagIDs: Array(selectedTags), ownTagIDs: Array(Set(tagIDs).union(requiredTags)))
   }
   private func finishEditing() {
     guard !saving else { return }
@@ -113,7 +117,7 @@ struct QuickTaskCard: View {
     defer { saving = false }
     do {
       try await model.mutate(.task(nil, input))
-      if draft.title == input.title && Set(draft.tagIDs) == Set(input.tagIDs) {
+      if draft.title == input.title && Set(draft.ownTagIDs ?? []) == Set(input.ownTagIDs ?? []) {
         title = ""
         tagIDs = []
       }

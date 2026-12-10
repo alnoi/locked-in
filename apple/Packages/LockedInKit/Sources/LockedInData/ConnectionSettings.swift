@@ -7,10 +7,11 @@ public enum StorageMode: String, CaseIterable, Identifiable, Codable, Sendable {
     public var title: String { self == .local ? "На устройстве" : "Сервер" }
 }
 public struct ConnectionSettings: Sendable {
+    public static let defaultServerAddress = "https://api.trackit.day"
     public var mode: StorageMode
     public var accountID: UUID?
     public var serverAddress: String
-    public init(mode: StorageMode, serverAddress: String = "http://127.0.0.1:8080", accountID: UUID? = nil) { self.mode = mode; self.serverAddress = serverAddress; self.accountID = accountID }
+    public init(mode: StorageMode, serverAddress: String = ConnectionSettings.defaultServerAddress, accountID: UUID? = nil) { self.mode = mode; self.serverAddress = serverAddress; self.accountID = accountID }
     public static var saved: ConnectionSettings { read(defaults: .standard) }
     public static func read(defaults: UserDefaults, environment: [String: String] = ProcessInfo.processInfo.environment) -> ConnectionSettings {
         #if targetEnvironment(simulator) || os(macOS)
@@ -20,7 +21,7 @@ public struct ConnectionSettings: Sendable {
         #endif
         let mode = defaults.string(forKey: "storageMode").flatMap(StorageMode.init)
             ?? (environment["LOCKED_IN_SERVER_URL"] == nil ? defaultMode : .server)
-        let address = defaults.string(forKey: "serverAddress") ?? environment["LOCKED_IN_SERVER_URL"] ?? "http://127.0.0.1:8080"
+        let address = defaults.string(forKey: "serverAddress") ?? environment["LOCKED_IN_SERVER_URL"] ?? defaultServerAddress
         return ConnectionSettings(mode: mode, serverAddress: address, accountID: AuthSessionStore.activeUserID(address: address))
     }
     public func save(defaults: UserDefaults = .standard) {

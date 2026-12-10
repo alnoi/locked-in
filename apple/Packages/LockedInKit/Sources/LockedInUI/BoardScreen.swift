@@ -13,6 +13,7 @@ struct BoardScreen: View {
   var createList: () -> Void
   var editList: (TaskList) -> Void
   var editBoard: () -> Void
+  var createProject: (() -> Void)?
   @State private var taskEndPositions: [UUID: CGFloat] = [:]
   @State private var dragSession = BoardReorderSession()
   @State private var taskDragSession = BoardReorderSession(kind: .task)
@@ -22,7 +23,7 @@ struct BoardScreen: View {
     open: @escaping (TaskRecord) -> Void,
     create: @escaping (UUID?) -> Void, createList: @escaping () -> Void,
     editList: @escaping (TaskList) -> Void,
-    editBoard: @escaping () -> Void
+    editBoard: @escaping () -> Void, createProject: (() -> Void)? = nil
   ) {
     self.model = model
     self.boardID = boardID
@@ -33,6 +34,7 @@ struct BoardScreen: View {
     self.createList = createList
     self.editList = editList
     self.editBoard = editBoard
+    self.createProject = createProject
     _style = State(
       initialValue: BoardPreferences.style(
         boardID: boardID,
@@ -66,7 +68,8 @@ struct BoardScreen: View {
         }.foregroundStyle(.secondary).padding(.horizontal, 20)
       }
       if style == .columns { columns.environment(\.centeredTaskInspector, false) } else { rows }
-    }.onChange(of: boardID) { _, _ in
+    }
+    .onChange(of: boardID) { _, _ in
       dragSession.reset(animated: false)
       taskDragSession.reset(animated: false)
       style = BoardPreferences.style(
@@ -93,10 +96,13 @@ struct BoardScreen: View {
       HStack {
         VStack(alignment: .leading, spacing: 5) {
           Text(board?.name ?? "Доска").font(.title2.bold())
-          Text("\(lists.count) списков · \(tasks.count) задач").font(.subheadline).foregroundStyle(
-            .secondary)
+          Text("\(lists.count) списков · \(tasks.count) задач").font(.subheadline).foregroundStyle(.secondary)
         }
         Spacer()
+        if board?.isGeneral == true, let createProject {
+          Button("Создать проект", systemImage: "square.stack.badge.plus", action: createProject)
+            .buttonStyle(.bordered).disabled(!model.canEdit)
+        }
       }
       Picker("Представление", selection: $style) {
         ForEach(BoardDisplayStyle.allCases) { Text($0.title).tag($0) }
@@ -111,7 +117,7 @@ struct BoardScreen: View {
           BoardColumn(
             model: model, title: list?.name ?? "Входящие",
             symbol: list == nil ? "tray" : "list.bullet", listID: list?.id,
-            tasks: tasks.filter { TaskProjectGrouping.listID(of: $0, in: model.snapshot.tasks) == list?.id }, open: open, create: { create(list?.id) },
+            tasks: tasks.filter { $0.listID == list?.id }, open: open, create: { create(list?.id) },
             edit: list.map { value in { editList(value) } },
             dragSession: dragSession, taskDragSession: taskDragSession, order: listIDs,
             requiredTags: Array(selection?.tagIDs ?? []),
@@ -142,7 +148,7 @@ struct BoardScreen: View {
           let list = lists.first { $0.id == id }
           rowGroup(title: list?.name ?? "Входящие", list: list) {
             withAnimation(.easeOut(duration: 0.1)) {
-              proxy.scrollTo(QuickTaskScrollTarget(listID: list?.id), anchor: .bottom)
+              proxy.scrollTo(QuickTaskScrollTarget(listID: list?.id))
             }
           }
         }
@@ -160,7 +166,7 @@ struct BoardScreen: View {
     }
   }
   private func rowGroup(title: String, list: TaskList?, revealQuickTask: @escaping () -> Void) -> some View {
-    let items = tasks.filter { TaskProjectGrouping.listID(of: $0, in: model.snapshot.tasks) == list?.id }
+    let items = tasks.filter { $0.listID == list?.id }
     let listDrop = BoardDropDelegate(
           enabled: model.hasLoaded,
           hover: { dragSession.hover(list?.id ?? ListOrdering.inboxID) },
@@ -175,9 +181,8 @@ struct BoardScreen: View {
           },
           localDrop: {
             if let source = taskDragSession.source {
-              let task = model.snapshot.tasks.first { $0.id == source }
               model.groupedUndo {
-                model.move(source, to: list?.id, includingProject: task?.parentID == nil)
+                model.move(source, to: list?.id)
                 model.saveTaskOrder(taskDragSession.order.filter { $0 != source } + [source])
               }
               taskDragSession.finishDrop()
@@ -223,7 +228,8 @@ struct BoardScreen: View {
       .modifier(
         WholeListDraggable(
           listID: list?.id ?? ListOrdering.inboxID, enabled: model.hasLoaded, session: dragSession,
-          order: listIDs)
+          order: listIDs, preview: AnyView(ListReorderPreview(model: model, title: title,
+            symbol: list == nil ? "tray" : "list.bullet", tasks: items, columns: false, hasActions: list != nil)))
       )
       .modifier(ReorderSourceAppearance(active: dragSession.source == (list?.id ?? ListOrdering.inboxID)))
       .coordinateSpace(name: list?.id ?? ListOrdering.inboxID)
@@ -262,9 +268,8 @@ private struct BoardColumn: View {
         },
         localDrop: {
           if let source = taskDragSession.source {
-            let task = model.snapshot.tasks.first { $0.id == source }
             model.groupedUndo {
-              model.move(source, to: listID, includingProject: task?.parentID == nil)
+              model.move(source, to: listID)
               model.saveTaskOrder(taskDragSession.order.filter { $0 != source } + [source])
             }
             taskDragSession.finishDrop()
@@ -323,7 +328,8 @@ private struct BoardColumn: View {
     .modifier(
       WholeListDraggable(
         listID: listID ?? ListOrdering.inboxID, enabled: model.hasLoaded, session: dragSession,
-        order: order)
+        order: order, preview: AnyView(ListReorderPreview(model: model, title: title,
+          symbol: symbol, tasks: tasks, columns: true, hasActions: listID != nil)))
     )
     .modifier(ReorderSourceAppearance(active: dragSession.source == (listID ?? ListOrdering.inboxID)))
     .coordinateSpace(name: listID ?? ListOrdering.inboxID)

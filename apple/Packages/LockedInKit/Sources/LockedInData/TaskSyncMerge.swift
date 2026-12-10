@@ -13,14 +13,21 @@ enum TaskSyncMerge {
     preserve(\.listID)
     preserve(\.parentID)
     preserve(\.isProject)
-    preserve(\.deadlineDate)
-    preserve(\.deadlineAt)
-    preserve(\.plannedAt)
+    if local.deadlineDate == base.deadlineDate && local.deadlineAt == base.deadlineAt {
+      result.deadlineDate = remote.deadlineDate
+      result.deadlineAt = remote.deadlineAt
+    }
+    if local.plannedAt == base.plannedAt && local.plannedDate == base.plannedDate {
+      result.plannedAt = remote.plannedAt
+      result.plannedDate = remote.plannedDate
+    }
     preserve(\.durationMinutes)
     preserve(\.reminderMode)
     preserve(\.reminderMinutesBefore)
     preserve(\.tagIDs)
+    preserve(\.ownTagIDs)
     preserve(\.completed)
+    preserve(\.recurrence)
     result.createdAt = remote.createdAt
     return result
   }

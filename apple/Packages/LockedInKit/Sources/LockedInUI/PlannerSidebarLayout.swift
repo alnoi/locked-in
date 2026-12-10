@@ -37,7 +37,7 @@ struct PlannerSidebarLayout<Sidebar: View, Detail: View>: View {
         }
         .modifier(SidebarActiveAppearance())
         .clipShape(RoundedRectangle(cornerRadius: pinned ? 0 : 16))
-        .shadow(color: .black.opacity(pinned ? 0 : 0.2), radius: 16, x: 4, y: 3)
+        .themeShadow(darkOpacity: pinned ? 0 : 0.2, lightOpacity: pinned ? 0 : 0.06, radius: 16, x: 4, y: 3)
         .padding(.vertical, pinned ? 0 : 8).padding(.leading, pinned ? 0 : 8)
         .offset(x: shown ? 0 : -256)
         .opacity(shown ? 1 : 0)

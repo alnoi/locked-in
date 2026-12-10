@@ -6,20 +6,22 @@ struct PhoneCalendarMonthFeed: View {
   @Binding var day: Date
   @Binding var rowHeight: CGFloat
   var tasks: [TaskRecord]
+  var blocks: [CalendarBlockRecord]
   var tags: [TagRecord]
   var pendingIDs: Set<UUID>
   var scrollRequest: Int
   var zoom: Namespace.ID
   var select: (Date) -> Void
+  @State private var blockIndex = CalendarBlockMonthIndex()
   @State private var months: [Date]
   @State private var position: Date?
   @State private var pinchStart: CGFloat?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private let calendar = Calendar.current
 
-  init(day: Binding<Date>, rowHeight: Binding<CGFloat>, tasks: [TaskRecord], tags: [TagRecord],
+  init(day: Binding<Date>, rowHeight: Binding<CGFloat>, tasks: [TaskRecord], blocks: [CalendarBlockRecord] = [], tags: [TagRecord],
     pendingIDs: Set<UUID>, scrollRequest: Int, zoom: Namespace.ID, select: @escaping (Date) -> Void) {
-    _day = day; _rowHeight = rowHeight; self.tasks = tasks; self.tags = tags
+    _day = day; _rowHeight = rowHeight; self.tasks = tasks; self.blocks = blocks; self.tags = tags
     self.pendingIDs = pendingIDs; self.scrollRequest = scrollRequest; self.zoom = zoom; self.select = select
     let calendar = Calendar.current
     let start = calendar.dateInterval(of: .month, for: day.wrappedValue)!.start
@@ -27,7 +29,7 @@ struct PhoneCalendarMonthFeed: View {
     _position = State(initialValue: start)
   }
   private var tasksByDay: [Date: [TaskRecord]] {
-    Dictionary(grouping: tasks.filter { $0.plannedAt != nil }) { calendar.startOfDay(for: $0.plannedAt!) }
+    Dictionary(grouping: tasks.filter(\.hasPlanning)) { $0.plannedDay(calendar: calendar)! }
       .mapValues { $0.sorted { ($0.plannedAt ?? .distantPast) < ($1.plannedAt ?? .distantPast) } }
   }
   var body: some View {
@@ -88,6 +90,7 @@ struct PhoneCalendarMonthFeed: View {
     }
   }
   private func dateCell(_ date: Date, items: [TaskRecord]) -> some View {
+    let blockItems = blockIndex.records(blocks, on: date, calendar: calendar)
     let compact = rowHeight < 66
     let details = rowHeight >= 104
     let limit = details ? max(1, Int((rowHeight - 36) / 18) - 1) : 3
@@ -100,6 +103,9 @@ struct PhoneCalendarMonthFeed: View {
           .matchedGeometryEffect(id: date, in: zoom, isSource: true)
         if compact {
           HStack(spacing: 2) {
+            ForEach(blockItems.prefix(2)) { block in
+              Circle().fill(CalendarBlockStyle.color(block.kind).opacity(0.6)).frame(width: 4, height: 4)
+            }
             ForEach(items.prefix(4)) { task in
               Capsule().fill(TaskTagStyle.color(task, tags: tags)).frame(width: 7, height: 3)
                 .opacity(task.completed ? 0.4 : 1)
@@ -107,6 +113,11 @@ struct PhoneCalendarMonthFeed: View {
           }.frame(height: 4)
         } else {
           VStack(alignment: .leading, spacing: 2) {
+            ForEach(blockItems.prefix(2)) { block in
+              Label(details ? block.title : "", systemImage: CalendarBlockStyle.symbol(block.kind))
+                .font(.system(size: 9)).foregroundStyle(CalendarBlockStyle.color(block.kind).opacity(0.65))
+                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            }
             ForEach(items.prefix(limit)) { task in
               if details {
                 Text(task.title).font(.system(size: 9, weight: .medium)).strikethrough(task.completed).lineLimit(1)

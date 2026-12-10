@@ -54,7 +54,7 @@ struct TagEditor: View {
                   .overlay {
                     if color.caseInsensitiveCompare(option.hex) == .orderedSame {
                       Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 1, y: 1)
+                        .foregroundStyle(.white).themeShadow(darkOpacity: 0.5, lightOpacity: 0.18, radius: 1, y: 1)
                     }
                   }
                   .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.primary.opacity(0.1)))

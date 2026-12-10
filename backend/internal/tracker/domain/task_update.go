@@ -52,6 +52,15 @@ func ApplyTaskUpdate(value models.Task, in *models.UpdateTaskIn) (models.Task, e
 	} else if in.DeadlineAt != nil {
 		value.DeadlineAt = in.DeadlineAt
 	}
+	if in.ClearPlannedDate && in.PlannedDate != nil || in.PlannedDate != nil && in.PlannedAt != nil {
+		return value, apperr.ErrValidation()
+	}
+	if in.ClearPlannedDate {
+		value.PlannedDate = nil
+	} else if in.PlannedDate != nil {
+		value.PlannedDate = in.PlannedDate
+		value.PlannedAt = nil
+	}
 	if in.ClearPlannedAt && in.PlannedAt != nil {
 		return value, apperr.ErrValidation()
 	}
@@ -59,6 +68,7 @@ func ApplyTaskUpdate(value models.Task, in *models.UpdateTaskIn) (models.Task, e
 		value.PlannedAt = nil
 	} else if in.PlannedAt != nil {
 		value.PlannedAt = in.PlannedAt
+		value.PlannedDate = nil
 	}
 	if in.ClearDurationMinutes && in.DurationMinutes != nil {
 		return value, apperr.ErrValidation()

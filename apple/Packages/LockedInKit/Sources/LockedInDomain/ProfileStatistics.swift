@@ -40,6 +40,11 @@ public struct ProfileStatistics: Sendable {
 
   public init(tasks: [TaskRecord], period: ProfileStatisticsPeriod = .month,
     now: Date = .now, calendar: Calendar = .current) {
+    let tasks = TaskProjects.taskRecords(in: tasks).filter { $0.isAvailable(now: now) }.map { task in
+      var result = task
+      if let recurrence = task.recurrence { result.createdAt = recurrence.rule.calendar.startOfDay(for: recurrence.rule.date(recurrence.date)) }
+      return result
+    }
     self.period = period
     let day = calendar.startOfDay(for: now)
     let start = calendar.date(byAdding: .day, value: 1 - period.days, to: day) ?? day
@@ -49,7 +54,7 @@ public struct ProfileStatistics: Sendable {
     completed = selected.filter(\.completed).count
     active = total - completed
     overdue = selected.filter { WidgetAgenda.needsRescheduling($0, now: now, calendar: calendar) }.count
-    unplanned = selected.filter { !$0.completed && $0.plannedAt == nil }.count
+    unplanned = selected.filter { !$0.completed && !$0.hasPlanning }.count
     let today = DayPlan.tasks(tasks, on: now, calendar: calendar)
     todayTotal = today.count
     todayCompleted = today.filter(\.completed).count

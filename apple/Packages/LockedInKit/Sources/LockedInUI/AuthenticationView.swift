@@ -73,7 +73,7 @@ struct AuthenticationView: View {
             }.padding(geometry.size.width < 560 ? 24 : 34)
               .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28))
               .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Color.primary.opacity(0.07)))
-              .shadow(color: .black.opacity(colorScheme == .dark ? 0.15 : 0.06), radius: 32, y: 14)
+              .themeShadow(darkOpacity: 0.15, lightOpacity: 0.04, radius: 32, y: 14)
               .disabled(working)
             Label("Задачи, доски и теги — только в твоём аккаунте.", systemImage: "lock.shield")
               .font(.system(size: 12)).foregroundStyle(.secondary)

@@ -987,6 +987,16 @@
               }
             }
           }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskCompletionIn"
+              }
+            }
+          }
         }
       }
     },
@@ -1666,6 +1676,334 @@
           }
         ]
       }
+    },
+    "/api/v1/tasks/{id}/recurrence-action": {
+      "post": {
+        "operationId": "TaskRecurrenceAction",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecurrenceActionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed recurrence occurrence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid recurrence action"
+          },
+          "404": {
+            "description": "Task not found"
+          }
+        }
+      }
+    },
+    "/api/v1/calendar-blocks": {
+      "get": {
+        "operationId": "GetCalendarBlocks",
+        "responses": {
+          "200": {
+            "description": "Operation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetCalendarBlocksOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Operation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "CreateCalendarBlock",
+        "responses": {
+          "201": {
+            "description": "Operation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarBlockOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Operation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCalendarBlockIn"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/calendar-blocks/{id}": {
+      "patch": {
+        "operationId": "UpdateCalendarBlock",
+        "responses": {
+          "200": {
+            "description": "Operation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarBlockOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Operation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarBlockInput"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "DeleteCalendarBlock",
+        "responses": {
+          "204": {
+            "description": "Operation result"
+          },
+          "default": {
+            "description": "Operation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/calendar-blocks/{id}/restore": {
+      "post": {
+        "operationId": "RestoreCalendarBlock",
+        "responses": {
+          "200": {
+            "description": "Operation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarBlockOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Operation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/calendar-blocks/{id}/occurrences/{date}": {
+      "put": {
+        "operationId": "SetCalendarBlockException",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "x-go-name": "ID"
+            }
+          },
+          {
+            "name": "date",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarBlockExceptionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Календарный блок с исключениями.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarBlockOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Operation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "DeleteCalendarBlockException",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "x-go-name": "ID"
+            }
+          },
+          {
+            "name": "date",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Календарный блок с исключениями.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarBlockOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Operation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1943,6 +2281,13 @@
               "format": "uuid"
             },
             "description": "Собственные теги задачи."
+          },
+          "recurrence": {
+            "$ref": "#/components/schemas/TaskRecurrence"
+          },
+          "plannedDate": {
+            "type": "string",
+            "description": "Calendar planning date without time, YYYY-MM-DD. Mutually exclusive with plannedAt."
           }
         },
         "required": [
@@ -2021,6 +2366,13 @@
               "format": "uuid"
             },
             "description": "Собственные теги задачи."
+          },
+          "recurrence": {
+            "$ref": "#/components/schemas/RecurrenceRule"
+          },
+          "plannedDate": {
+            "type": "string",
+            "description": "Calendar planning date without time, YYYY-MM-DD. Mutually exclusive with plannedAt."
           }
         },
         "required": [
@@ -2109,6 +2461,22 @@
               "format": "uuid"
             },
             "description": "Собственные теги задачи."
+          },
+          "recurrence": {
+            "$ref": "#/components/schemas/RecurrenceRule"
+          },
+          "recurrenceScope": {
+            "type": "string"
+          },
+          "clearRecurrence": {
+            "type": "boolean"
+          },
+          "plannedDate": {
+            "type": "string",
+            "description": "Calendar planning date without time, YYYY-MM-DD. Mutually exclusive with plannedAt."
+          },
+          "clearPlannedDate": {
+            "type": "boolean"
           }
         }
       },
@@ -2544,6 +2912,337 @@
           }
         },
         "description": "A note attachment of any file type; the legacy image field name is kept for compatibility. Up to 5 MiB per new file, 5 files and 25 MiB per note. Older retained files remain accessible."
+      },
+      "RecurrenceRule": {
+        "type": "object",
+        "required": [
+          "id",
+          "mode",
+          "frequency",
+          "interval",
+          "startDate",
+          "timeZone"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "x-go-name": "ID"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "frequency": {
+            "type": "string"
+          },
+          "interval": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          },
+          "weekdays": {
+            "type": "array",
+            "maxItems": 7,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            }
+          },
+          "startDate": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "endDate": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          }
+        }
+      },
+      "TaskRecurrence": {
+        "type": "object",
+        "required": [
+          "seriesID",
+          "rule",
+          "date",
+          "index",
+          "skipped",
+          "exception",
+          "active"
+        ],
+        "properties": {
+          "seriesID": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/RecurrenceRule"
+          },
+          "date": {
+            "type": "string"
+          },
+          "index": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "boolean"
+          },
+          "exception": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "template": {
+            "$ref": "#/components/schemas/TaskOut"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RecurrenceActionIn": {
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TaskCompletionIn": {
+        "type": "object",
+        "properties": {
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CalendarBlockInput": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sleep",
+              "lunch",
+              "custom"
+            ]
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          },
+          "weekdays": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            }
+          },
+          "timeZone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "kind",
+          "startsAt",
+          "durationMinutes",
+          "timeZone"
+        ]
+      },
+      "CreateCalendarBlockIn": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sleep",
+              "lunch",
+              "custom"
+            ]
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          },
+          "weekdays": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            }
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "x-go-name": "ID"
+          }
+        },
+        "required": [
+          "title",
+          "kind",
+          "startsAt",
+          "durationMinutes",
+          "timeZone"
+        ]
+      },
+      "CalendarBlockOut": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sleep",
+              "lunch",
+              "custom"
+            ]
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          },
+          "weekdays": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            }
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "x-go-name": "ID"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exceptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalendarBlockException"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "kind",
+          "startsAt",
+          "durationMinutes",
+          "timeZone",
+          "id",
+          "weekdays",
+          "createdAt",
+          "updatedAt",
+          "exceptions"
+        ]
+      },
+      "GetCalendarBlocksOut": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalendarBlockOut"
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "CalendarBlockException": {
+        "type": "object",
+        "required": [
+          "occurrenceDate",
+          "startsAt",
+          "durationMinutes"
+        ],
+        "properties": {
+          "occurrenceDate": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMinutes": {
+            "type": "integer"
+          }
+        }
+      },
+      "CalendarBlockExceptionInput": {
+        "type": "object",
+        "required": [
+          "startsAt",
+          "durationMinutes"
+        ],
+        "properties": {
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationMinutes": {
+            "type": "integer"
+          }
+        }
       }
     },
     "securitySchemes": {

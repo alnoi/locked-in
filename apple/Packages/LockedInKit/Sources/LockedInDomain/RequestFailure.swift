@@ -5,7 +5,7 @@ public enum RequestFailure: LocalizedError {
   case invalidUsername, invalidPassword, invalidAvatar, invalidTimeZone, secureStorage, cancelled
   public var errorDescription: String? {
     switch self {
-    case .invalidAttachment: "Не удалось прочитать скриншот. Выбери другую картинку."
+    case .invalidAttachment: "Не удалось обработать вложение. Попробуй другой файл."
     case .internalError: "Внутренняя ошибка. Обратись в поддержку."
     case .noConnection: "Нет связи с сервером. Проверь подключение и попробуй ещё раз."
     case .forbidden: "У тебя нет доступа к этому действию."

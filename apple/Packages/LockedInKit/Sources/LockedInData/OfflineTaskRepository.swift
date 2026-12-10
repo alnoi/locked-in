@@ -11,6 +11,8 @@ public actor OfflineTaskRepository: TrackerRepository, TaskOrderRepository {
     var restoring: Bool?
     var inheritedTagsDisabled: Bool?
     var restoredComments: [CommentRecord]?
+    var recurrenceAction: String?
+    var recurrenceEventAt: Date?
   }
   private struct PendingTaskOrder: Codable {
     var version = UUID()
@@ -42,6 +44,15 @@ public actor OfflineTaskRepository: TrackerRepository, TaskOrderRepository {
         archive = Archive(snapshot: try JSONCodec.decoder().decode(Snapshot.self, from: Data(contentsOf: seedFile)))
       }
     }
+    if var value = archive {
+      for index in value.pending.indices where value.pending[index].task.ownTagIDs == nil {
+        value.pending[index].task.ownTagIDs = TaskTagInheritance.ownTags(value.pending[index].task, in: value.snapshot.tasks)
+        if let base = value.pending[index].base, base.ownTagIDs == nil {
+          value.pending[index].base?.ownTagIDs = TaskTagInheritance.ownTags(base, in: value.snapshot.tasks)
+        }
+      }
+      archive = value
+    }
     return archive?.snapshot
   }
   public func status() -> TaskSyncStatus {
@@ -65,7 +76,9 @@ public actor OfflineTaskRepository: TrackerRepository, TaskOrderRepository {
       try save(next)
       offline = false
       issue = nil
-      let ids = next.pending.map { $0.task.id }
+      let parentsFirst = next.pending.filter { !$0.deleted && $0.task.parentID == nil }
+      let remaining = next.pending.filter { $0.deleted || $0.task.parentID != nil }
+      let ids = (parentsFirst + remaining).map { $0.task.id }
       for id in ids {
         guard let pending = archive?.pending.first(where: { $0.task.id == id }) else { continue }
         do { try await send(pending) }
@@ -101,6 +114,39 @@ public actor OfflineTaskRepository: TrackerRepository, TaskOrderRepository {
     guard let snapshot = try restore() else {
       throw TrackerError.validation("Сначала подключись к серверу, чтобы загрузить данные пользователя.")
     }
+    if case .comment(_, let taskID, _, _) = change,
+      let pending = archive?.pending.first(where: { $0.task.id == taskID }) {
+      guard !offline else { throw SyncConnectionError.connectionRequired }
+      do {
+        if let parentID = pending.task.parentID,
+          let parent = archive?.pending.first(where: { $0.task.id == parentID }) {
+          try await send(parent)
+        }
+        if let current = archive?.pending.first(where: { $0.task.id == taskID }) {
+          try await send(current)
+        }
+      } catch {
+        if UserFacingErrors.isConnectionFailure(error) {
+          offline = true
+          throw SyncConnectionError.connectionRequired
+        }
+        throw error
+      }
+    }
+    if case .task(let id, let input) = change,
+      input.recurrence != nil || input.clearRecurrence == true || input.recurrenceScope == "future" {
+      guard !offline else { throw SyncConnectionError.connectionRequired }
+      for target in [input.parentID, id].compactMap({ $0 }) {
+        if let pending = archive?.pending.first(where: { $0.task.id == target }) { try await send(pending) }
+      }
+      let saved: TaskRecord
+      if let id {
+        guard case .task(let value) = try await remote.apply(.task(id, input)) else { throw TrackerError.notFound }
+        saved = value
+      } else { saved = try await remote.createTask(id: UUID(), input: input) }
+      var latest = archive!; latest.snapshot.receive(.task(saved)); overlayPending(&latest); try save(latest)
+      return .task(saved)
+    }
     var next = archive!
     let result: ChangeResult
     let task: TaskRecord
@@ -108,6 +154,7 @@ public actor OfflineTaskRepository: TrackerRepository, TaskOrderRepository {
     var deleted = false
     var restoring = false
     var inheritedTagsDisabled = false
+    var recurrenceAction: String?
     switch change {
     case .restore(.task(let restored)):
       try TrackerRules.validate(TaskInput(restored), id: restored.id, in: snapshot)
@@ -121,8 +168,10 @@ public actor OfflineTaskRepository: TrackerRepository, TaskOrderRepository {
       try TrackerRules.validate(input, id: id, in: snapshot)
       let existing = snapshot.tasks.first { $0.id == id }
       if id != nil && existing == nil { throw TrackerError.notFound }
-      task = TaskRecord(id: id ?? UUID(), input: input, completed: existing?.completed ?? false,
+      var record = TaskRecord(id: id ?? UUID(), input: input, completed: existing?.completed ?? false,
         createdAt: existing?.createdAt ?? .now)
+      record.adoptRecurrence(from: input, previous: existing)
+      task = record
       isNew = id == nil
       result = .task(task)
     case .restore(.comment(let comment)):
@@ -140,11 +189,17 @@ public actor OfflineTaskRepository: TrackerRepository, TaskOrderRepository {
       next.snapshot.receive(response)
       try save(next)
       return response
-    case .completed(let id, let completed):
+    case .completed(let id, let completed, let completedAt):
       guard var current = snapshot.tasks.first(where: { $0.id == id }) else { throw TrackerError.notFound }
-      current.completed = completed; current.updatedAt = .now
+      current.completed = completed; current.updatedAt = completedAt ?? .now
+      current.recurrence?.completedAt = completed ? current.updatedAt : nil
+      if completed { current.recurrence?.skipped = false }
       task = current
       result = .task(current)
+    case .recurrenceAction(let id, let action, let at) where action == "skip" || action == "unskip":
+      let actionResult = try next.snapshot.recurrenceAction(id, action: action, at: at ?? .now)
+      guard case .task(let changed) = actionResult else { throw TrackerError.notFound }
+      task = changed; result = actionResult; recurrenceAction = action
     case .deleteTask(let id):
       guard let current = snapshot.tasks.first(where: { $0.id == id }) else { throw TrackerError.notFound }
       guard !snapshot.tasks.contains(where: { $0.parentID == id }) else {
@@ -164,6 +219,7 @@ public actor OfflineTaskRepository: TrackerRepository, TaskOrderRepository {
         throw error
       }
       var latest = archive!
+      if case .recurrenceAction(let id, let action, let at) = change, action != "restoreFuture" { _ = try latest.snapshot.recurrenceAction(id, action: action, at: at ?? .now) }
       latest.snapshot.receive(response)
       if case .deleteList(let id) = change {
         for index in latest.pending.indices where latest.pending[index].task.listID == id {
@@ -181,6 +237,7 @@ public actor OfflineTaskRepository: TrackerRepository, TaskOrderRepository {
     }
     if let index = next.pending.firstIndex(where: { $0.task.id == task.id }) {
       next.pending[index].version = UUID()
+      if let recurrenceAction { next.pending[index].recurrenceAction = recurrenceAction }
       next.pending[index].task = task
       next.pending[index].deleted = deleted
       if restoring { next.pending[index].restoring = true }
@@ -188,7 +245,30 @@ public actor OfflineTaskRepository: TrackerRepository, TaskOrderRepository {
     } else {
       next.pending.append(Pending(task: task, base: snapshot.tasks.first { $0.id == task.id }, isNew: isNew, deleted: deleted, restoring: restoring, inheritedTagsDisabled: inheritedTagsDisabled))
     }
+    if let index = next.pending.firstIndex(where: { $0.task.id == task.id }) {
+      if let recurrenceAction {
+        next.pending[index].recurrenceAction = recurrenceAction
+        next.pending[index].recurrenceEventAt = task.updatedAt
+      }
+      if case .completed = change {
+        next.pending[index].recurrenceAction = nil
+        next.pending[index].recurrenceEventAt = task.updatedAt
+      }
+      if deleted || restoring { next.pending[index].recurrenceAction = nil }
+    }
     next.snapshot.receive(result)
+    for updated in next.snapshot.tasks where updated.id != task.id {
+      guard let previous = snapshot.tasks.first(where: { $0.id == updated.id }),
+        previous.deadlineDate != updated.deadlineDate || previous.deadlineAt != updated.deadlineAt else { continue }
+      if let index = next.pending.firstIndex(where: { $0.task.id == updated.id }) {
+        next.pending[index].task.deadlineDate = updated.deadlineDate
+        next.pending[index].task.deadlineAt = updated.deadlineAt
+        next.pending[index].task.reminderMode = updated.reminderMode
+        next.pending[index].version = UUID()
+      } else {
+        next.pending.append(Pending(task: updated, base: previous, isNew: false))
+      }
+    }
     try save(next)
     return result
   }
@@ -211,18 +291,20 @@ public actor OfflineTaskRepository: TrackerRepository, TaskOrderRepository {
       if pending.isNew { _ = try await remote.createTask(id: pending.task.id, input: TaskInput(pending.task)) }
       let serverTask = serverTasks[pending.task.id]
       let desired = TaskSyncMerge.merging(local: pending.task, base: pending.base, remote: serverTask)
-      var input = TaskInput(desired)
+      var input = TaskDeadlineInheritance.resolving(TaskInput(desired), in: archive!.snapshot)
       if pending.inheritedTagsDisabled == true { input.inheritProjectTags = false }
       guard case .task(var saved) = try await remote.apply(.task(pending.task.id, input)) else {
         throw TrackerError.validation("Сервер вернул неожиданный ответ при сохранении задачи.")
       }
       if saved.completed != desired.completed {
-        guard case .task(let completed) = try await remote.apply(.completed(saved.id, desired.completed)) else {
+        guard case .task(let completed) = try await remote.apply(.completed(saved.id, desired.completed, at: pending.recurrenceEventAt ?? pending.task.updatedAt)) else {
           throw TrackerError.validation("Сервер не подтвердил статус задачи.")
         }
         saved = completed
       }
-      result = .task(saved)
+      if let action = pending.recurrenceAction {
+        result = try await remote.apply(.recurrenceAction(pending.task.id, action, at: pending.recurrenceEventAt ?? pending.task.updatedAt))
+      } else { result = .task(saved) }
     }
     if case .task(let task) = result { serverTasks[task.id] = task }
     var next = archive!
@@ -278,6 +360,16 @@ public actor OfflineTaskRepository: TrackerRepository, TaskOrderRepository {
       value.snapshot.receive(pending.deleted ? .deleted(.task, pending.task.id) : .task(pending.task))
       if !pending.deleted {
         for comment in pending.restoredComments ?? [] { value.snapshot.receive(.comment(comment)) }
+      }
+    }
+    TaskDeadlineInheritance.refresh(&value.snapshot.tasks, timeZone: value.snapshot.user.timeZone)
+    for index in value.pending.indices where !value.pending[index].deleted {
+      guard let normalized = value.snapshot.tasks.first(where: { $0.id == value.pending[index].task.id }) else { continue }
+      if value.pending[index].task.deadlineDate != normalized.deadlineDate || value.pending[index].task.deadlineAt != normalized.deadlineAt {
+        value.pending[index].task.deadlineDate = normalized.deadlineDate
+        value.pending[index].task.deadlineAt = normalized.deadlineAt
+        value.pending[index].task.reminderMode = normalized.reminderMode
+        value.pending[index].version = UUID()
       }
     }
     if let order = value.snapshot.taskOrder {

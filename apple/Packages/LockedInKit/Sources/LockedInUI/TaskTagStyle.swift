@@ -10,6 +10,6 @@ enum TaskTagStyle {
     tags.enumerated().reduce(Text("")) { text, item in
       text + Text((item.offset == 0 ? "" : "  ") + "#" + item.element.name)
         .foregroundColor(item.element.color.map { Color(hex: $0) } ?? .gray)
-    }
+    }.font(.caption)
   }
 }

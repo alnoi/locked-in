@@ -90,6 +90,7 @@ struct SidebarBoardReorder: ViewModifier {
   var order: [UUID]
   var session: SidebarBoardDragSession
   var save: ([UUID]) -> Void
+  var preview: AnyView
   @State private var height: CGFloat = 28
   func body(content: Content) -> some View {
     content.padding(.vertical, 4).contentShape(Rectangle())
@@ -99,7 +100,7 @@ struct SidebarBoardReorder: ViewModifier {
             .onGeometryChange(for: CGFloat.self) { _ in geometry.size.height } action: { height = $0 }
         }
       }
-      .modifier(ReorderDragSource(id: id, provider: { session.begin(id, order: order) }))
+      .modifier(ReorderDragSource(id: id, provider: { session.begin(id, order: order) }, preview: preview))
       .modifier(ReorderSourceAppearance(active: session.source.map {
         $0 == id || tree.ancestors(of: id).contains($0)
       } ?? false))

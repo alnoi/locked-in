@@ -7,7 +7,7 @@ struct TagsScreen: View {
   @State private var editor: TagPresentation?
   private var taskCounts: [UUID: Int] {
     var result: [UUID: Int] = [:]
-    for task in model.snapshot.tasks where !task.completed {
+    for task in model.snapshot.currentTasks where !task.completed {
       for id in task.tagIDs { result[id, default: 0] += 1 }
     }
     return result

@@ -282,7 +282,13 @@ public final class AppModel {
       let previousTaskOrder = taskOrderIDs
       let previousListOrder = listOrderIDs
       let result = try await repository.apply(change)
-      actionHistory.record(result, before: before, taskOrder: previousTaskOrder, listOrder: previousListOrder)
+      if case .recurrenceAction(let id, let action, let at) = change, action == "stop" || action == "deleteFuture" {
+        _ = try snapshot.recurrenceAction(id, action: action, at: at ?? .now)
+      }
+
+      if case .recurrenceAction(_, "restoreFuture", _) = change,
+        let restored = try? await repository.load() { snapshot = restored }
+      actionHistory.record(result, before: before, taskOrder: previousTaskOrder, listOrder: previousListOrder, change: change)
       mutationRevision += 1
       if let sync = repository as? OfflineTaskRepository { receiveSyncStatus(await sync.status()) }
       withAnimation(.snappy(duration: 0.25)) {
@@ -304,7 +310,7 @@ public final class AppModel {
     catch { reminderWarning = friendly(error); return }
     for mode in ReminderMode.allCases
     where mode != .none
-      && snapshot.tasks.contains(where: { !$0.completed && $0.reminderMode == mode })
+      && snapshot.actionableTasks.contains(where: { !$0.completed && $0.reminderMode == mode })
     {
       do { try await alertScheduler.prepare(mode) } catch {
         reminderWarning = friendly(error)
@@ -315,17 +321,17 @@ public final class AppModel {
   }
   public func refreshReminders() async {
     #if os(macOS)
-      reminderPresenter.dismissMissing(Set(snapshot.tasks.filter { !$0.completed }.map(\.id)))
+      reminderPresenter.dismissMissing(Set(snapshot.actionableTasks.filter { !$0.completed }.map(\.id)))
     #endif
     guard hasLoaded else { return }
     let space = settings.identity + ":" + snapshot.user.id.uuidString
-    dayProgress.update(tasks: snapshot.tasks, space: space)
+    dayProgress.update(tasks: snapshot.actionableTasks, space: space)
     var warnings: [String] = []
     do {
-      try await alertScheduler.reconcile(snapshot.tasks, tags: snapshot.tags, space: space)
+      try await alertScheduler.reconcile(snapshot.actionableTasks, tags: snapshot.tags, space: space)
     } catch { warnings.append(friendly(error)) }
     do {
-      try await workdaySummary.reconcile(snapshot.tasks, space: space)
+      try await workdaySummary.reconcile(snapshot.actionableTasks, space: space)
     } catch { warnings.append(friendly(error)) }
     reminderWarning = warnings.isEmpty ? nil : warnings.joined(separator: "\n")
   }
@@ -333,28 +339,23 @@ public final class AppModel {
   public func perform(_ change: Change) {
     Task { do { try await mutate(change) } catch { errorMessage = friendly(error) } }
   }
-  public func move(_ id: UUID, to listID: UUID?, includingProject: Bool = true) {
-    guard let selected = snapshot.tasks.first(where: { $0.id == id }) else { return }
-    let root = includingProject ? TaskProjectGrouping.root(of: selected, in: snapshot.tasks) : selected
-    let group = [root] + snapshot.tasks.filter { $0.parentID == root.id }
-    Task {
-      do {
-        try await groupedUndo {
-          for task in group {
-            var input = TaskInput(task)
-            input.listID = listID
-            if !includingProject && selected.parentID != nil { input.parentID = nil }
-            try await mutate(.task(task.id, input))
-          }
-        }
-      } catch { errorMessage = friendly(error) }
-    }
+  public func move(_ id: UUID, to listID: UUID?) {
+    guard let task = snapshot.actionableTasks.first(where: { $0.id == id }) else { return }
+    var input = TaskInput(task)
+    input.listID = listID
+    perform(.task(id, input))
   }
 
   public func convertToProject(_ id: UUID) {
     guard canEdit, let task = snapshot.tasks.first(where: { $0.id == id }), task.parentID == nil else { return }
     var input = TaskInput(task)
     input.isProject = true
+    input.listID = nil
+    input.plannedAt = nil
+    input.plannedDate = nil
+    input.durationMinutes = nil
+    input.reminderMode = ReminderMode.none
+    input.reminderMinutesBefore = 0
     perform(.task(id, input))
   }
 
@@ -366,21 +367,14 @@ public final class AppModel {
   }
 
   func dissolveProjectAndWait(_ id: UUID) async throws {
-    guard canEdit, let project = snapshot.tasks.first(where: { $0.id == id }) else { return }
+    guard canEdit, snapshot.tasks.contains(where: { $0.id == id }) else { return }
     try await groupedUndo {
       let children = orderedTasks(snapshot.tasks.filter { $0.parentID == id })
-      let childIDs = Set(children.map(\.id))
-      var order = orderedTasks(snapshot.tasks).map(\.id).filter { !childIDs.contains($0) }
-      if let index = order.firstIndex(of: id) {
-        order.insert(contentsOf: children.map(\.id), at: index + 1)
-      }
-      saveTaskOrder(order)
       for child in children {
         guard let current = snapshot.tasks.first(where: { $0.id == child.id }),
           current.parentID == id else { continue }
         var input = TaskInput(current)
         input.parentID = nil
-        input.listID = project.listID
         try await mutate(.task(child.id, input))
       }
       if let current = snapshot.tasks.first(where: { $0.id == id }) {
@@ -406,7 +400,6 @@ public final class AppModel {
     else { return }
     var input = TaskInput(task)
     input.parentID = project.id
-    input.listID = project.listID
     perform(.task(task.id, input))
   }
 
@@ -420,6 +413,14 @@ public final class AppModel {
       if $0.createdAt != $1.createdAt { return $0.createdAt < $1.createdAt }
       return $0.id.uuidString < $1.id.uuidString
     }
+  }
+  public func tasksInBoardOrder(_ tasks: [TaskRecord]) -> [TaskRecord] {
+    let ordered = orderedTasks(tasks)
+    let groups = Dictionary(grouping: ordered) { $0.listID ?? ListOrdering.inboxID }
+    let listIDs = displayListIDs(snapshot.lists, includeInbox: true)
+    let known = Set(listIDs)
+    return listIDs.flatMap { groups[$0, default: []] }
+      + ordered.filter { !known.contains($0.listID ?? ListOrdering.inboxID) }
   }
   public func saveTaskOrder(_ visible: [UUID]) {
     let current = TaskOrdering.orderedIDs(snapshot.tasks, stored: taskOrderIDs)
@@ -507,8 +508,8 @@ public final class AppModel {
   func openCalendar(_ id: UUID) {
     Task {
       do {
-        guard let task = snapshot.tasks.first(where: { $0.id == id }) else { throw TrackerError.notFound }
-        let date = task.plannedAt ?? .now
+        guard let task = snapshot.actionableTasks.first(where: { $0.id == id }) else { throw TrackerError.notFound }
+        let date = task.plannedAt ?? task.plannedDay() ?? .now
         if let input = CalendarTaskNavigation.planIfNeeded(task, now: date) {
           try await mutate(.task(id, input))
         }
@@ -517,9 +518,10 @@ public final class AppModel {
     }
   }
   public func schedule(_ id: UUID, at date: Date) {
-    guard let task = snapshot.tasks.first(where: { $0.id == id }) else { return }
+    guard let task = snapshot.actionableTasks.first(where: { $0.id == id }) else { return }
     var input = TaskInput(task)
     input.plannedAt = date
+    input.plannedDate = nil
     if input.durationMinutes == nil { input.durationMinutes = 60 }
     perform(.task(id, input))
   }
@@ -653,7 +655,7 @@ public final class AppModel {
     } catch { syncWarning = "Не удалось применить изменение из виджета: " + friendly(error) }
   }
   func cacheSnapshot() {
-    if hasLoaded { dayProgress.update(tasks: snapshot.tasks, space: settings.identity + ":" + snapshot.user.id.uuidString) }
+    if hasLoaded { dayProgress.update(tasks: snapshot.actionableTasks, space: settings.identity + ":" + snapshot.user.id.uuidString) }
     publishWidgets()
     guard settings.mode == .server else { return }
     do {

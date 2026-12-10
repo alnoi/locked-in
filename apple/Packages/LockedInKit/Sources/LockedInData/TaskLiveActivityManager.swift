@@ -12,7 +12,7 @@
       let now = Date.now
       let next = tasks.filter { !$0.completed && ($0.reminderMode ?? .none) != .none }
         .compactMap { task -> (TaskRecord, Date)? in
-          guard let date = task.plannedAt ?? task.deadlineAt,
+          guard task.plannedDate == nil, let date = task.plannedAt ?? task.deadlineAt,
             date > now.addingTimeInterval(-300), date < now.addingTimeInterval(8 * 3600)
           else { return nil }
           return (task, date)

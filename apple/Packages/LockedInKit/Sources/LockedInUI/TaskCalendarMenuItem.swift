@@ -10,10 +10,10 @@ struct TaskCalendarMenuItem: View {
       Button("Запланировать заново", systemImage: "calendar.badge.clock", action: replan)
         .disabled(!model.canEdit)
     } else {
-      Button(task.plannedAt == nil ? "Запланировать" : "Перейти в календарь",
-        systemImage: task.plannedAt == nil ? "calendar.badge.plus" : "calendar") {
+      Button(!task.hasPlanning ? "Запланировать" : "Перейти в календарь",
+        systemImage: !task.hasPlanning ? "calendar.badge.plus" : "calendar") {
         model.openCalendar(task.id)
-      }.disabled(task.plannedAt == nil && !model.canEdit)
+      }.disabled(!task.hasPlanning && !model.canEdit)
     }
   }
 }

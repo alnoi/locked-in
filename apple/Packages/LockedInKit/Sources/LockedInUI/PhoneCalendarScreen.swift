@@ -35,6 +35,7 @@ struct PhoneCalendarScreen: View {
   var back: (() -> Void)?
   var forward: (() -> Void)?
   var positionChanged: ((PhoneCalendarPosition) -> Void)?
+  @State private var taskDragging = false
   @State private var day: Date
   @State private var monthMode: Bool
   @State private var monthRowHeight: CGFloat = 52
@@ -56,9 +57,15 @@ struct PhoneCalendarScreen: View {
     _monthMode = State(initialValue: position?.monthMode ?? false)
   }
   private var tasks: [TaskRecord] {
-    model.snapshot.tasks.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }
+    model.snapshot.actionableTasks.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }
   }
-  private var unplanned: [TaskRecord] { tasks.filter { $0.plannedAt == nil && (showCompleted || !$0.completed) } }
+  private var unplannedTasks: [TaskRecord] {
+    let ids = Set(model.snapshot.currentTasks.map(\.id))
+    return tasks.filter { ids.contains($0.id) && !$0.hasPlanning && (showCompleted || !$0.completed) }
+  }
+  private var unplanned: [TaskRecord] {
+    model.tasksInBoardOrder(unplannedTasks)
+  }
   private var week: [Date] {
     var monday = calendar; monday.firstWeekday = 2
     let start = monday.dateInterval(of: .weekOfYear, for: day)!.start
@@ -76,7 +83,7 @@ struct PhoneCalendarScreen: View {
       }
       ZStack {
         if monthMode {
-          PhoneCalendarMonthFeed(day: $day, rowHeight: $monthRowHeight, tasks: tasks,
+          PhoneCalendarMonthFeed(day: $day, rowHeight: $monthRowHeight, tasks: tasks, blocks: model.snapshot.calendarBlocks,
             tags: model.snapshot.tags, pendingIDs: model.visibleUnsyncedTaskIDs,
             scrollRequest: scrollRequest, zoom: dateZoom, select: selectDay)
             .modifier(CalendarPeriodSwipe(enabled: back != nil || forward != nil) { direction in
@@ -84,10 +91,11 @@ struct PhoneCalendarScreen: View {
             })
             .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
         } else {
-          PhoneCalendarDayPager(day: $day) { date in
+          PhoneCalendarDayPager(day: $day, isTaskDragging: taskDragging) { date in
             CalendarWorkspace(model: model, search: search, showCompleted: showCompleted,
               focus: focus, open: open, create: create, timelineOnly: true,
-              selectedDay: date, timelineScale: dayScale)
+              selectedDay: date, timelineScale: dayScale,
+              edgeDayChanged: { day = $0 }, interactionChanged: { taskDragging = $0 })
           }
             .simultaneousGesture(MagnifyGesture().onChanged { value in
               if pinchStart == nil { pinchStart = dayScale }
@@ -165,6 +173,8 @@ struct PhoneCalendarScreen: View {
         .padding(.horizontal, 14).padding(.vertical, 9)
         .background(Color.accent.opacity(0.1), in: Capsule())
       Spacer()
+      CalendarBlockMenu(model: model, date: day).labelStyle(.iconOnly)
+        .font(.system(size: 17)).padding(8)
       if !unplanned.isEmpty {
         Button {
           withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { showUnplanned.toggle() }

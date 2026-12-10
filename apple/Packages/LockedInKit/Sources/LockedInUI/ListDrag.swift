@@ -25,7 +25,7 @@ final class BoardReorderSession {
   private(set) var placement: Placement?
   private var pendingPlacement: Placement?
   func preview(_ value: Placement) {
-    guard !finishing, let source, value.target != source || value.parentID == nil else { return }
+    guard !finishing, let source else { return }
     guard pendingPlacement != value else { return }
     cancelHover()
     pendingPlacement = value
@@ -49,13 +49,10 @@ final class BoardReorderSession {
   func previewEnd(listID: UUID?, visibleTasks: [TaskRecord], allTasks: [TaskRecord]) {
     guard let source else { return }
     let positions = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
-    let roots = TaskProjectGrouping.roots(visible: visibleTasks, all: allTasks).filter { $0.id != source }
-    let lastRoot = roots.max { positions[$0.id, default: -1] < positions[$1.id, default: -1] }
-    let members = lastRoot.map { root in
-      allTasks.filter { $0.id != source && ($0.id == root.id || $0.parentID == root.id) }
-    } ?? []
-    let target = members.max { positions[$0.id, default: -1] < positions[$1.id, default: -1] }?.id ?? source
-    preview(.init(parentID: nil, listID: listID, target: target, after: true))
+    let target = visibleTasks.filter { $0.id != source }
+      .max { positions[$0.id, default: -1] < positions[$1.id, default: -1] }?.id ?? source
+    let parentID = allTasks.first { $0.id == source }?.parentID
+    preview(.init(parentID: parentID, listID: listID, target: target, after: true))
   }
   func cancelHover(_ target: UUID? = nil) {
     guard target == nil || hoverTarget == target else { return }
@@ -152,9 +149,10 @@ struct WholeListDraggable: ViewModifier {
   var enabled: Bool
   var session: BoardReorderSession
   var order: [UUID]
+  var preview: AnyView
   func body(content: Content) -> some View {
     if let listID, enabled {
-      content.modifier(ReorderDragSource(id: listID, provider: { session.begin(listID, order: order) }))
+      content.modifier(ReorderDragSource(id: listID, provider: { session.begin(listID, order: order) }, preview: preview))
     } else {
       content
     }
@@ -214,13 +212,13 @@ struct TaskPlacementDropDelegate: DropDelegate {
 
   private func placement(_ info: DropInfo) -> BoardReorderSession.Placement? {
     guard let source = session.source, source != target.id,
-      model.snapshot.tasks.contains(where: { $0.id == source }) else { return nil }
-    let hasChildren = model.snapshot.tasks.contains { $0.parentID == source || ($0.id == source && $0.isProject == true) }
-    let intoProject = projectHeader && info.location.y > 12
-    let parent = intoProject ? target.id : target.parentID
+      let moving = model.snapshot.tasks.first(where: { $0.id == source }) else { return nil }
+    let hasChildren = TaskProjects.isProject(moving, in: model.snapshot.tasks)
+    let intoProject = projectHeader && !hasChildren && info.location.y > 12
+    let parent = intoProject ? target.id : moving.parentID
     guard parent != source, !(hasChildren && parent != nil) else { return nil }
     return .init(parentID: parent,
-      listID: TaskProjectGrouping.listID(of: target, in: model.snapshot.tasks),
+      listID: intoProject ? moving.listID : target.listID,
       target: target.id, after: intoProject || info.location.y > height / 2)
   }
   func validateDrop(info: DropInfo) -> Bool {
@@ -233,7 +231,7 @@ struct TaskPlacementDropDelegate: DropDelegate {
     return validateDrop(info: info) ? DropProposal(operation: .move) : nil
   }
   private func update(_ info: DropInfo) {
-    session.hoverList(TaskProjectGrouping.listID(of: target, in: model.snapshot.tasks))
+    session.hoverList(target.listID)
     if let value = placement(info) { session.preview(value) }
     else if session.source == nil { listDrop?.dropEntered(info: info) }
   }
@@ -256,11 +254,7 @@ struct TaskPlacementDropDelegate: DropDelegate {
         var input = TaskInput(task)
         input.parentID = value.parentID
         input.listID = value.listID
-        if value.parentID == nil && model.snapshot.tasks.contains(where: { $0.parentID == source }) {
-          model.move(source, to: value.listID)
-        } else {
-          model.perform(.task(task.id, input))
-        }
+        model.perform(.task(task.id, input))
       }
     }
     session.finishDrop()
@@ -269,6 +263,7 @@ struct TaskPlacementDropDelegate: DropDelegate {
 }
 
 struct TaskPlacementTarget: ViewModifier {
+  @Environment(\.isReorderPreview) private var isPreview
   let model: AppModel
   let target: TaskRecord
   var projectHeader = false
@@ -277,7 +272,7 @@ struct TaskPlacementTarget: ViewModifier {
   var enabled = true
   @State private var height: CGFloat = 44
   @ViewBuilder func body(content: Content) -> some View {
-    if enabled {
+    if enabled && !isPreview {
     content.background {
       GeometryReader { geometry in
         Color.clear.onAppear { height = geometry.size.height }

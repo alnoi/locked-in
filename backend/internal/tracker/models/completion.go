@@ -1,8 +1,13 @@
 package models
 
-import "github.com/google/uuid"
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
 
 type SetTaskCompletedIn struct {
-	ID        uuid.UUID
-	Completed bool
+	CompletedAt *time.Time
+	ID          uuid.UUID
+	Completed   bool
 }

@@ -8,15 +8,26 @@ struct ReorderSourceAppearance: ViewModifier {
 }
 
 struct ReorderDragSource: ViewModifier {
+  @Environment(\.isReorderPreview) private var isPreview
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.locale) private var locale
+  @Environment(\.font) private var font
+  @Environment(\.mergedTaskCard) private var mergedCard
   var id: UUID
   var provider: () -> NSItemProvider
   var enabled = true
+  var preview: AnyView
   @ViewBuilder func body(content: Content) -> some View {
-    if enabled {
+    if enabled && !isPreview {
     #if os(macOS)
       content.background {
         GeometryReader { geometry in
-          LandingDragBridge(id: id, layoutFrame: geometry.frame(in: .global), provider: provider)
+          LandingDragBridge(id: id, layoutFrame: geometry.frame(in: .global),
+            colorScheme: colorScheme,
+            preview: AnyView(preview
+              .environment(\.colorScheme, colorScheme).environment(\.locale, locale)
+              .environment(\.font, font).environment(\.mergedTaskCard, mergedCard)
+              .trackItAccent()), provider: provider)
         }
       }
       .contentShape(Rectangle())
@@ -34,11 +45,15 @@ import AppKit
 private struct LandingDragBridge: NSViewRepresentable {
   var id: UUID
   var layoutFrame: CGRect
+  var colorScheme: ColorScheme
+  var preview: AnyView
   var provider: () -> NSItemProvider
   func makeNSView(context: Context) -> LandingDragView { LandingDragView() }
   func updateNSView(_ view: LandingDragView, context: Context) {
     view.id = id
     view.updateGeometry(layoutFrame)
+    view.colorScheme = colorScheme
+    view.preview = preview
     view.provider = provider
   }
 }
@@ -83,8 +98,13 @@ final class LandingDragView: NSView, NSDraggingSource {
   private var retainedProvider: NSItemProvider?
   private var previewPanel: NSPanel?
   private let previewScale: CGFloat = 0.72
+  var colorScheme: ColorScheme = .dark
+  private var previewPadding: CGFloat = 0
   private var grabOffset = NSPoint.zero
   private var originalFrame = NSRect.zero
+  private var previewSize = CGSize.zero
+  private var previewHeightLimit: CGFloat = 560
+  var preview: AnyView?
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
@@ -100,15 +120,16 @@ final class LandingDragView: NSView, NSDraggingSource {
     }
   }
   deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
-  private func snapshotImage() -> NSImage? {
-    guard let root = window?.contentView else { return nil }
-    guard let window else { return nil }
-    let rect = root.convert(window.convertFromScreen(screenFrame), from: nil)
-    guard let bitmap = root.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
-    root.cacheDisplay(in: rect, to: bitmap)
-    let image = NSImage(size: screenFrame.size)
-    bitmap.size = screenFrame.size
-    image.addRepresentation(bitmap)
+  private func previewImage() -> NSImage? {
+    guard let preview, screenFrame.width > 1, screenFrame.height > 1 else { return nil }
+    let maximumHeight = min(560, (window?.screen?.visibleFrame.height ?? 800) * 0.75)
+    let size = CGSize(width: screenFrame.width, height: min(screenFrame.height, maximumHeight))
+    let renderer = ImageRenderer(content: ReorderPreviewCanvas(content: preview, size: size))
+    renderer.scale = window?.backingScaleFactor ?? 2
+    renderer.proposedSize = ProposedViewSize(size)
+    guard let image = renderer.nsImage else { return nil }
+    image.size = size
+    previewHeightLimit = maximumHeight
     return image
   }
   private func handle(_ event: NSEvent) -> NSEvent? {
@@ -126,7 +147,7 @@ final class LandingDragView: NSView, NSDraggingSource {
     } else if Self.pressed === self {
       let point = event.locationInWindow
       guard hypot(point.x - Self.downPoint.x, point.y - Self.downPoint.y) > 5,
-        let image = snapshotImage(), let provider = provider?()
+        let image = previewImage(), let provider = provider?()
       else { return event }
       Self.pressed = nil
       landingTargetID = nil
@@ -135,8 +156,13 @@ final class LandingDragView: NSView, NSDraggingSource {
       draggedID = id
       retainedProvider = provider
       originalFrame = screenFrame
+      previewSize = image.size
       let down = window.convertPoint(toScreen: Self.downPoint)
-      grabOffset = NSPoint(x: down.x - originalFrame.minX, y: down.y - originalFrame.minY)
+      let fromTop = originalFrame.maxY - down.y
+      grabOffset = NSPoint(x: down.x - originalFrame.minX,
+        y: previewSize.height == originalFrame.height
+          ? down.y - originalFrame.minY
+          : previewSize.height - min(max(fromTop, 12), previewSize.height - 12))
       guard let payload = provider as? ListDragProvider else { return event }
       let writer: NSPasteboardWriting
       if let typeIdentifier = payload.typeIdentifier {
@@ -159,29 +185,51 @@ final class LandingDragView: NSView, NSDraggingSource {
   private func previewFrame(at point: NSPoint) -> NSRect {
     NSRect(x: point.x - grabOffset.x * previewScale,
            y: point.y - grabOffset.y * previewScale,
-           width: originalFrame.width * previewScale,
-           height: originalFrame.height * previewScale)
+           width: previewSize.width * previewScale,
+           height: previewSize.height * previewScale)
+      .insetBy(dx: -previewPadding, dy: -previewPadding)
   }
   private func showPreview(_ image: NSImage, at point: NSPoint) {
+    let dark = colorScheme == .dark
+    previewPadding = dark ? 0 : 14
     let frame = previewFrame(at: point)
     let panel = NSPanel(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.ignoresMouseEvents = true
     panel.level = .floating
-    panel.hasShadow = true
+    panel.hasShadow = dark
     panel.alphaValue = 0.65
-    let imageView = NSImageView(frame: NSRect(origin: .zero, size: frame.size))
+    let imageView = NSImageView(frame: NSRect(origin: .zero, size: frame.size)
+      .insetBy(dx: previewPadding, dy: previewPadding))
     imageView.autoresizingMask = [.width, .height]
+    let dimming = dark ? 0.24 : 0.03
     let dimmedImage = NSImage(size: image.size, flipped: false) { rect in
       image.draw(in: rect)
-      NSColor.black.withAlphaComponent(0.24).setFill()
+      NSColor.black.withAlphaComponent(dimming).setFill()
       rect.fill(using: .sourceAtop)
       return true
     }
     imageView.image = dimmedImage
     imageView.imageScaling = .scaleAxesIndependently
-    panel.contentView = imageView
+    if dark {
+      panel.contentView = imageView
+    } else {
+      // A transparent gutter lets the light preview draw a soft shadow without
+      // changing the image's position, size, or landing animation.
+      let container = NSView(frame: NSRect(origin: .zero, size: frame.size))
+      container.wantsLayer = true
+      container.layer?.backgroundColor = NSColor.clear.cgColor
+      container.layer?.masksToBounds = false
+      imageView.wantsLayer = true
+      imageView.layer?.masksToBounds = false
+      imageView.layer?.shadowColor = NSColor.black.cgColor
+      imageView.layer?.shadowOpacity = 0.10
+      imageView.layer?.shadowRadius = 8
+      imageView.layer?.shadowOffset = CGSize(width: 0, height: -2)
+      container.addSubview(imageView)
+      panel.contentView = container
+    }
     previewPanel = panel
     panel.orderFrontRegardless()
   }
@@ -203,7 +251,10 @@ final class LandingDragView: NSView, NSDraggingSource {
         frame.width > 1 && frame.height > 1 ? frame : nil
       } ?? originalFrame
       // Anchor the full column at its top edge, even if layout is still interpolating.
-      let target = validFrame
+      let height = min(validFrame.height, previewHeightLimit)
+      let target = NSRect(x: validFrame.minX, y: validFrame.maxY - height,
+        width: validFrame.width, height: height)
+        .insetBy(dx: -previewPadding, dy: -previewPadding)
       NSAnimationContext.runAnimationGroup { context in
         context.duration = 0.08
         context.timingFunction = CAMediaTimingFunction(name: .easeOut)

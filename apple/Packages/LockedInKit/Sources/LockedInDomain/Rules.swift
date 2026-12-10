@@ -14,25 +14,29 @@ public enum TrackerError: LocalizedError, Equatable {
 
 public enum TrackerRules {
   public static func inheritingProjectTags(_ input: TaskInput, id: UUID?, in snapshot: Snapshot) -> TaskInput {
-    guard input.inheritProjectTags != false, let parentID = input.parentID,
-      snapshot.tasks.first(where: { $0.id == id })?.parentID != parentID,
-      let parent = snapshot.tasks.first(where: { $0.id == parentID })
-    else { return input }
-    var result = input
-    var tags = Set(input.tagIDs)
-    result.tagIDs.append(contentsOf: parent.tagIDs.filter { tags.insert($0).inserted })
-    return result
+    TaskDeadlineInheritance.resolving(TaskTagInheritance.resolving(input, id: id, in: snapshot), in: snapshot)
   }
   public static func validate(_ input: TaskInput, id: UUID?, in snapshot: Snapshot) throws {
     try name(input.title)
+    if input.plannedAt != nil && input.plannedDate != nil {
+      throw TrackerError.validation("Выбери дату планирования с временем или без него.")
+    }
+    if let day = input.plannedDate, TaskPlanning.date(day) == nil {
+      throw TrackerError.validation("Некорректная дата планирования.")
+    }
+    let previous = id.flatMap { taskID in snapshot.tasks.first { $0.id == taskID } }
+    let removingLastPlanning = previous?.recurrence != nil && previous?.hasPlanning == true && input.clearRecurrence != true && !input.hasPlanning
+    if (input.recurrence != nil || removingLastPlanning) && !input.hasPlanning {
+      throw TrackerError.validation("Для повторения укажи дату планирования.")
+    }
     if let offset = input.reminderMinutesBefore, !(0...10080).contains(offset) {
       throw TrackerError.validation("Напоминание можно поставить не раньше чем за неделю.")
     }
-    if input.reminderMode == .alarm && input.plannedAt == nil && input.deadlineAt == nil {
+    if input.reminderMode == .alarm && input.plannedAt == nil && (input.plannedDate != nil || input.deadlineAt == nil) {
       throw TrackerError.validation("Для будильника нужно точное время в календаре или дедлайне.")
     }
     if (input.reminderMode ?? .none) != .none && input.deadlineAt == nil
-      && input.deadlineDate == nil && input.plannedAt == nil
+      && input.deadlineDate == nil && !input.hasPlanning
     {
       throw TrackerError.validation("Для напоминания укажи дедлайн или время в календаре.")
     }
@@ -117,7 +121,7 @@ public enum TrackerRules {
     }
   }
   public static func tasks(in listID: UUID, snapshot: Snapshot) -> [TaskRecord] {
-    snapshot.tasks.filter { TaskProjectGrouping.listID(of: $0, in: snapshot.tasks) == listID }
+    snapshot.currentTasks.filter { $0.listID == listID }
   }
   public struct Selection: Sendable {
     public var rootID: UUID?
@@ -148,8 +152,8 @@ public enum TrackerRules {
   public static func tasks(on boardID: UUID, snapshot: Snapshot) -> [TaskRecord] {
     guard let selection = selection(for: boardID, snapshot: snapshot) else { return [] }
     let listIDs = Set(lists(in: boardID, snapshot: snapshot).map(\.id))
-    return snapshot.tasks.filter { task in
-      let listID = TaskProjectGrouping.listID(of: task, in: snapshot.tasks)
+    return snapshot.currentTasks.filter { task in
+      let listID = task.listID
       return (selection.rootID == nil && listID == nil
         || listID.map { listIDs.contains($0) } == true)
         && selection.tagIDs.isSubset(of: Set(task.tagIDs))

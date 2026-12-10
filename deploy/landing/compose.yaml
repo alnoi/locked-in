@@ -1,0 +1,36 @@
+name: trackit-landing
+services:
+  web:
+    image: ${LANDING_IMAGE:?}
+    container_name: track-it-landing
+    restart: unless-stopped
+    network_mode: host
+    user: node
+    working_dir: /app
+    command: [node, server.mjs, --production]
+    environment:
+      HOST: 127.0.0.1
+      PORT: 4321
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=128
+      TRUST_PROXY: loopback
+    volumes:
+      - ${LANDING_RELEASE_DIR:?}:/app:ro
+    read_only: true
+    cap_drop: [ALL]
+    pids_limit: 64
+    mem_limit: 192m
+    cpus: 1
+    tmpfs:
+      - /tmp:size=8m
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -T 3 -O /dev/null http://127.0.0.1:4321/healthz"]
+      interval: 15s
+      timeout: 4s
+      retries: 3
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

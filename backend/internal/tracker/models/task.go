@@ -7,6 +7,8 @@ import (
 )
 
 type Task struct {
+	Recurrence            *TaskRecurrence
+	DeadlineTimeZone      string
 	IsProject             bool
 	ID                    uuid.UUID
 	OwnerID               uuid.UUID
@@ -16,6 +18,7 @@ type Task struct {
 	ParentID              *uuid.UUID
 	DeadlineDate          *string
 	DeadlineAt            *time.Time
+	PlannedDate           *string
 	PlannedAt             *time.Time
 	DurationMinutes       *int
 	ReminderMode          ReminderMode

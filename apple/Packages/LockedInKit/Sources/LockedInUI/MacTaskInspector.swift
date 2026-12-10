@@ -72,6 +72,7 @@
         let window = InspectorPanel(contentRect: NSRect(x: x, y: y, width: width, height: height),
           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.appearance = parent.effectiveAppearance
+        window.hidesOnDeactivate = false
         window.isOpaque = false
         window.backgroundColor = .clear
         // Liquid Glass draws the card outline; the panel must not add a rectangular shadow.
@@ -98,7 +99,7 @@
         }
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown])
         { [weak self, weak anchor, weak parent] event in
-          guard let self else { return event }
+          guard let self, !NoteAttachmentInteraction.isActive else { return event }
           if event.window === parent {
             let repeatedClick = anchor.map {
               $0.bounds.contains($0.convert(event.locationInWindow, from: nil))
@@ -109,7 +110,9 @@
           return event
         }
         outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown])
-          { [weak self] _ in Task { @MainActor in self?.dismiss() } }
+          { [weak self] _ in Task { @MainActor in
+            guard !NoteAttachmentInteraction.isActive else { return }; self?.dismiss()
+          } }
       }
       private func dismiss() { close(); closed?() }
       func close() {

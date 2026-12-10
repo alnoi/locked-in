@@ -44,18 +44,51 @@ enum UndoOperation {
     entries[index].operations.removeFirst()
     if entries[index].operations.isEmpty { entries.remove(at: index) }
   }
-  func record(_ result: ChangeResult, before: Snapshot, taskOrder: [UUID], listOrder: [UUID]) {
+  func record(_ result: ChangeResult, before: Snapshot, taskOrder: [UUID], listOrder: [UUID], change: Change? = nil) {
     var changes: [Change] = []
     switch result {
     case .task(let value):
       if let old = before.tasks.first(where: { $0.id == value.id }) {
-        if TaskInput(old) != TaskInput(value) {
+        if old.completed != value.completed { changes.append(.completed(old.id, old.completed)) }
+        if old.recurrence?.skipped != value.recurrence?.skipped, old.recurrence != nil, value.recurrence != nil {
+          changes.append(.recurrenceAction(old.id, old.isSkipped ? "skip" : "unskip"))
+        }
+        if old.recurrence?.seriesID != value.recurrence?.seriesID {
+          var input = TaskInput(old)
+          input.inheritProjectTags = false
+          if let recurrence = old.recurrence {
+            var rule = recurrence.rule; rule.id = UUID(); rule.startDate = recurrence.date
+            if let count = rule.count { rule.count = max(1, count - recurrence.index) }
+            input.recurrence = rule; input.recurrenceScope = "future"
+          } else { input.clearRecurrence = true }
+          changes.append(.task(old.id, input))
+        } else if TaskInput(old) != TaskInput(value) {
           var input = TaskInput(old)
           input.inheritProjectTags = false
           changes.append(.task(old.id, input))
         }
-        if old.completed != value.completed { changes.append(.completed(old.id, old.completed)) }
+        if old.deadlineDate != value.deadlineDate || old.deadlineAt != value.deadlineAt {
+          for child in before.tasks where child.parentID == value.id {
+            let constrained = TaskDeadlineInheritance.constraining(TaskInput(child), to: TaskInput(value), timeZone: before.user.timeZone)
+            if constrained.deadlineDate != child.deadlineDate || constrained.deadlineAt != child.deadlineAt {
+              changes.append(.task(child.id, TaskInput(child)))
+            }
+          }
+        }
       } else { changes = [.deleteTask(value.id)] }
+    case .calendarBlock(let value):
+      if let old = before.calendarBlocks.first(where: { $0.id == value.id }) {
+        let date: String?
+        switch change {
+        case .calendarBlockOccurrence(_, let day, _, _), .resetCalendarBlockOccurrence(_, let day): date = day
+        default: date = nil
+        }
+        if let date {
+          if let exception = old.exceptions?.first(where: { $0.occurrenceDate == date }) {
+            changes = [.calendarBlockOccurrence(old.id, occurrenceDate: date, startsAt: exception.startsAt, durationMinutes: exception.durationMinutes)]
+          } else { changes = [.resetCalendarBlockOccurrence(old.id, occurrenceDate: date)] }
+        } else { changes = [.calendarBlock(old.id, CalendarBlockInput(old))] }
+      } else { changes = [.deleteCalendarBlock(value.id)] }
     case .board(let value):
       changes = before.boards.first(where: { $0.id == value.id }).map { [.board($0.id, BoardInput($0))] }
         ?? [.deleteBoard(value.id)]
@@ -66,15 +99,19 @@ enum UndoOperation {
       changes = before.tags.first(where: { $0.id == value.id }).map { [.tag($0.id, name: $0.name, color: $0.color ?? "#777777")] }
         ?? [.deleteTag(value.id)]
     case .comment(let value):
-      changes = before.comments.first(where: { $0.id == value.id }).map { [.comment($0.id, taskID: $0.taskID, text: $0.text)] }
+      changes = before.comments.first(where: { $0.id == value.id }).map { [.comment($0.id, taskID: $0.taskID, text: $0.text, images: $0.images)] }
         ?? [.deleteComment(value.id)]
     case .deleted(let kind, let id):
       switch kind {
       case .task:
         if let old = before.tasks.first(where: { $0.id == id }) {
-          changes = [.restore(.task(old))]
+          if case .recurrenceAction(_, "deleteFuture", _) = change {
+            changes = [.recurrenceAction(id, "restoreFuture")]
+          } else { changes = [.restore(.task(old))] }
           changes += before.comments.filter { $0.taskID == id }.map { .restore(.comment($0)) }
         }
+      case .calendarBlock:
+        if let old = before.calendarBlocks.first(where: { $0.id == id }) { changes = [.restore(.calendarBlock(old))] }
       case .board:
         if let old = before.boards.first(where: { $0.id == id }) { changes = [.restore(.board(old))] }
       case .list:

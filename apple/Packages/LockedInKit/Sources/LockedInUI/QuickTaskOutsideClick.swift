@@ -28,7 +28,7 @@ import SwiftUI
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
           [weak self, weak anchor] event in
-          guard let self, let anchor else { return event }
+          guard let self, let anchor, !NoteAttachmentInteraction.isActive else { return event }
           if includeSheetParent, let window = anchor.window {
             // A nested sheet handles its own outside click; keep its parent open.
             guard window.attachedSheet == nil else { return event }
@@ -50,7 +50,9 @@ import SwiftUI
         resignation = NotificationCenter.default.addObserver(
           forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
-          MainActor.assumeIsolated { self?.outside?() }
+          MainActor.assumeIsolated {
+            guard !NoteAttachmentInteraction.isActive else { return }; self?.outside?()
+          }
         }
       }
       func stop() {

@@ -5,11 +5,13 @@ public actor LocalRepository: TrackerRepository {
   private struct Archive: Codable {
     init() {}
     private enum CodingKeys: String, CodingKey {
-      case snapshot, deletedTasks, deletedBoards, deletedLists, deletedTags, deletedComments
+      case snapshot, deletedTasks, deletedBoards, deletedLists, deletedTags, deletedComments, deletedSeries, deletedCalendarBlocks
     }
     init(from decoder: Decoder) throws {
       let values = try decoder.container(keyedBy: CodingKeys.self)
       snapshot = try values.decode(Snapshot.self, forKey: .snapshot)
+      deletedCalendarBlocks = try values.decodeIfPresent([CalendarBlockRecord].self, forKey: .deletedCalendarBlocks) ?? []
+      deletedSeries = try values.decodeIfPresent([UUID: [TaskRecord]].self, forKey: .deletedSeries) ?? [:]
       deletedTasks = try values.decodeIfPresent([TaskRecord].self, forKey: .deletedTasks) ?? []
       deletedBoards = try values.decodeIfPresent([BoardRecord].self, forKey: .deletedBoards) ?? []
       deletedLists = try values.decodeIfPresent([TaskList].self, forKey: .deletedLists) ?? []
@@ -18,6 +20,8 @@ public actor LocalRepository: TrackerRepository {
         try values.decodeIfPresent([CommentRecord].self, forKey: .deletedComments) ?? []
     }
     var snapshot = Snapshot()
+    var deletedSeries: [UUID: [TaskRecord]] = [:]
+    var deletedCalendarBlocks: [CalendarBlockRecord] = []
     var deletedTasks: [TaskRecord] = []
     var deletedBoards: [BoardRecord] = []
     var deletedLists: [TaskList] = []
@@ -63,6 +67,9 @@ public actor LocalRepository: TrackerRepository {
       case .task(let value):
         try TrackerRules.validate(TaskInput(value), id: value.id, in: snapshot)
         next.deletedTasks.removeAll { $0.id == value.id }
+      case .calendarBlock(let value):
+        try CalendarBlocks.validate(CalendarBlockInput(value))
+        next.deletedCalendarBlocks.removeAll { $0.id == value.id }
       case .board(let value):
         try TrackerRules.validate(BoardInput(value), id: value.id, in: snapshot)
         next.deletedBoards.removeAll { $0.id == value.id }
@@ -81,17 +88,44 @@ public actor LocalRepository: TrackerRepository {
       try TrackerRules.validate(input, id: id, in: snapshot)
       let existing = snapshot.tasks.first { $0.id == id }
       if id != nil && existing == nil { throw TrackerError.notFound }
-      result = .task(
-        TaskRecord(
-          id: id ?? UUID(), input: input, completed: existing?.completed ?? false,
-          createdAt: existing?.createdAt ?? .now))
-    case .completed(let id, let completed):
+      var record = TaskRecord(id: id ?? UUID(), input: input, completed: existing?.completed ?? false, createdAt: existing?.createdAt ?? .now)
+      record.adoptRecurrence(from: input, previous: existing)
+      result = .task(record)
+    case .completed(let id, let completed, let completedAt):
       guard var task = snapshot.tasks.first(where: { $0.id == id }) else {
         throw TrackerError.notFound
       }
       task.completed = completed
-      task.updatedAt = .now
+      task.updatedAt = completedAt ?? .now
+      task.recurrence?.completedAt = completed ? task.updatedAt : nil
       result = .task(task)
+    case .recurrenceAction(let id, let action, let at):
+      if action == "restoreFuture" {
+        guard let removed = next.deletedSeries.removeValue(forKey: id), let restored = removed.first(where: { $0.id == id }), let seriesID = restored.recurrence?.seriesID else { throw TrackerError.notFound }
+        let ids = Set(removed.map(\.id))
+        next.snapshot.tasks.removeAll { ids.contains($0.id) }
+        next.snapshot.tasks.append(contentsOf: removed)
+        for i in next.snapshot.tasks.indices where next.snapshot.tasks[i].recurrence?.seriesID == seriesID { next.snapshot.tasks[i].recurrence?.active = true }
+        result = .task(next.snapshot.tasks.first { $0.id == id }!)
+      } else {
+        if action == "deleteFuture", let recurrence = snapshot.tasks.first(where: { $0.id == id })?.recurrence {
+          next.deletedSeries[id] = snapshot.tasks.filter { $0.recurrence?.seriesID == recurrence.seriesID && ($0.recurrence?.index ?? -1) >= recurrence.index && ($0.id == id || !$0.completed) }
+        }
+        result = try next.snapshot.recurrenceAction(id, action: action, at: at ?? .now)
+      }
+    case .calendarBlock(let id, let input):
+      try CalendarBlocks.validate(input)
+      let existing = snapshot.calendarBlocks.first { $0.id == id }
+      if id != nil && existing == nil { throw TrackerError.notFound }
+      var block = CalendarBlockRecord(id: id ?? input.id ?? UUID(), input: input, createdAt: existing?.createdAt ?? .now)
+      block.exceptions = existing?.exceptions
+      result = .calendarBlock(block)
+    case .calendarBlockOccurrence(let id, let date, let startsAt, let duration):
+      guard let block = snapshot.calendarBlocks.first(where: { $0.id == id }) else { throw TrackerError.notFound }
+      result = .calendarBlock(try CalendarBlocks.settingOccurrence(block, occurrenceDate: date, startsAt: startsAt, durationMinutes: duration))
+    case .resetCalendarBlockOccurrence(let id, let date):
+      guard let block = snapshot.calendarBlocks.first(where: { $0.id == id }) else { throw TrackerError.notFound }
+      result = .calendarBlock(try CalendarBlocks.resettingOccurrence(block, occurrenceDate: date))
     case .board(let id, let input):
       try TrackerRules.validate(input, id: id, in: snapshot)
       let existing = snapshot.boards.first { $0.id == id }
@@ -124,16 +158,27 @@ public actor LocalRepository: TrackerRepository {
       result = .tag(
         TagRecord(
           id: id ?? UUID(), name: name, color: color, createdAt: existing?.createdAt ?? .now))
-    case .comment(let id, let taskID, let text):
+    case .comment(let id, let taskID, let text, let images):
       guard snapshot.tasks.contains(where: { $0.id == taskID }) else { throw TrackerError.notFound }
-      if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 20000 {
-        throw TrackerError.validation("Комментарий должен содержать от 1 до 20000 символов.")
-      }
       let existing = snapshot.comments.first { $0.id == id }
+      let selectedImages = images ?? existing?.images ?? []
+      guard text.count <= 20000, selectedImages.count <= NoteAttachmentRules.maxCount,
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !selectedImages.isEmpty else {
+        throw TrackerError.validation("Добавь текст или файл. В заметке — до 20000 символов и 5 вложений.")
+      }
+      try NoteAttachmentRules.validate(selectedImages)
+      let savedImages = try selectedImages.map { image -> NoteImage in
+        if image.data != nil, existing?.images.contains(where: { $0.id == image.id }) != true, image.byteSize > NoteAttachmentRules.maxBytes {
+          throw TrackerError.validation("Размер одного файла — до 5 МБ.")
+        }
+        let image = image.data == nil ? (existing?.images.first { $0.id == image.id } ?? image) : image
+        guard let data = image.data, data.count <= NoteAttachmentRules.maxStoredBytes else { throw RequestFailure.invalidAttachment }
+        return image
+      }
       if id != nil && existing == nil { throw TrackerError.notFound }
       result = .comment(
         CommentRecord(
-          id: id ?? UUID(), taskID: taskID, text: text, createdAt: existing?.createdAt ?? .now))
+          id: id ?? UUID(), taskID: taskID, text: text, images: savedImages, createdAt: existing?.createdAt ?? .now))
     case .deleteTask(let id):
       guard let task = snapshot.tasks.first(where: { $0.id == id }) else {
         throw TrackerError.notFound
@@ -144,6 +189,10 @@ public actor LocalRepository: TrackerRepository {
       next.deletedTasks.append(task)
       next.deletedComments.append(contentsOf: snapshot.comments.filter { $0.taskID == id })
       result = .deleted(.task, id)
+    case .deleteCalendarBlock(let id):
+      guard let block = snapshot.calendarBlocks.first(where: { $0.id == id }) else { throw TrackerError.notFound }
+      next.deletedCalendarBlocks.append(block)
+      result = .deleted(.calendarBlock, id)
     case .deleteBoard(let id):
       guard let board = snapshot.boards.first(where: { $0.id == id }) else {
         throw TrackerError.notFound

@@ -83,3 +83,24 @@ struct TagSelection: View {
     }
   }
 }
+
+// Keep the established dark appearance; light surfaces need subtler elevation.
+extension View {
+  func themeShadow(darkOpacity: Double, lightOpacity: Double, radius: CGFloat,
+    x: CGFloat = 0, y: CGFloat = 0) -> some View {
+    modifier(ThemeShadow(darkOpacity: darkOpacity, lightOpacity: lightOpacity,
+      radius: radius, x: x, y: y))
+  }
+}
+private struct ThemeShadow: ViewModifier {
+  @Environment(\.colorScheme) private var colorScheme
+  let darkOpacity: Double
+  let lightOpacity: Double
+  let radius: CGFloat
+  let x: CGFloat
+  let y: CGFloat
+  func body(content: Content) -> some View {
+    content.shadow(color: .black.opacity(colorScheme == .dark ? darkOpacity : lightOpacity),
+      radius: radius, x: x, y: y)
+  }
+}

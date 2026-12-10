@@ -22,9 +22,10 @@ public struct HTTPRepository: TaskSyncRemote, TaskOrderRepository {
     async let lists: Collection<TaskList> = request("lists")
     async let tags: Collection<TagRecord> = request("tags")
     async let comments: Collection<CommentRecord> = request("comments")
+    async let calendarBlocks: Collection<CalendarBlockRecord> = request("calendar-blocks")
     return try await Snapshot(
       user: user, tasks: tasks.items, boards: boards.items, lists: lists.items, tags: tags.items,
-      comments: comments.items, taskOrder: order)
+      comments: comments.items, taskOrder: order, calendarBlocks: calendarBlocks.items)
   }
   public func saveTaskOrder(_ ids: [UUID], initializeOnly: Bool) async throws -> TaskOrder {
     try await request("task-order", method: "PUT", body: ["taskIDs": ids.map(\.uuidString), "initializeOnly": initializeOnly])
@@ -39,6 +40,7 @@ public struct HTTPRepository: TaskSyncRemote, TaskOrderRepository {
     case .restore(let record):
       switch record {
       case .task(let value): return .task(try await request("tasks/\(value.id.uuidString)/restore", method: "POST"))
+      case .calendarBlock(let value): return .calendarBlock(try await request("calendar-blocks/\(value.id.uuidString)/restore", method: "POST"))
       case .board(let value): return .board(try await request("boards/\(value.id.uuidString)/restore", method: "POST"))
       case .list(let value): return .list(try await request("lists/\(value.id.uuidString)/restore", method: "POST"))
       case .tag(let value): return .tag(try await request("tags/\(value.id.uuidString)/restore", method: "POST"))
@@ -49,7 +51,7 @@ public struct HTTPRepository: TaskSyncRemote, TaskOrderRepository {
       var body = try object(input)
       if id != nil {
         for key in [
-          "description", "listID", "parentID", "deadlineDate", "deadlineAt", "plannedAt",
+          "description", "listID", "parentID", "deadlineDate", "deadlineAt", "plannedDate", "plannedAt",
           "durationMinutes",
         ] where body[key] == nil {
           body["clear" + key.prefix(1).uppercased() + key.dropFirst()] = true
@@ -57,10 +59,23 @@ public struct HTTPRepository: TaskSyncRemote, TaskOrderRepository {
       }
       return .task(
         try await request(path("tasks", id), method: id == nil ? "POST" : "PATCH", body: body))
-    case .completed(let id, let completed):
+    case .completed(let id, let completed, let completedAt):
       return .task(
         try await request(
-          "tasks/\(id.uuidString)/\(completed ? "complete" : "reopen")", method: "POST"))
+          "tasks/\(id.uuidString)/\(completed ? "complete" : "reopen")", method: "POST",
+          body: completed ? try object(TaskCompletionPayload(completedAt: completedAt ?? .now)) : nil))
+    case .calendarBlock(let id, let input):
+      try CalendarBlocks.validate(input)
+      var body = try object(input)
+      if id == nil { body["id"] = (input.id ?? UUID()).uuidString } else { body.removeValue(forKey: "id") }
+      return .calendarBlock(try await request(path("calendar-blocks", id), method: id == nil ? "POST" : "PATCH", body: body))
+    case .calendarBlockOccurrence(let id, let date, let startsAt, let duration):
+      guard TaskPlanning.date(date) != nil, (1...1440).contains(duration) else { throw TrackerError.validation("Проверь дату и длительность блока.") }
+      let body = try object(CalendarBlockOccurrencePayload(startsAt: startsAt, durationMinutes: duration))
+      return .calendarBlock(try await request("calendar-blocks/\(id.uuidString)/occurrences/\(date)", method: "PUT", body: body))
+    case .resetCalendarBlockOccurrence(let id, let date):
+      guard TaskPlanning.date(date) != nil else { throw TrackerError.validation("Некорректная дата блока.") }
+      return .calendarBlock(try await request("calendar-blocks/\(id.uuidString)/occurrences/\(date)", method: "DELETE"))
     case .board(let id, let input):
       var body = try object(input)
       if id != nil {
@@ -78,14 +93,32 @@ public struct HTTPRepository: TaskSyncRemote, TaskOrderRepository {
         try await request(
           path("tags", id), method: id == nil ? "POST" : "PATCH",
           body: ["name": name, "color": color]))
-    case .comment(let id, let taskID, let text):
+    case .comment(let id, let taskID, let text, let images):
       var body: [String: Any] = ["text": text]
       if id == nil { body["taskID"] = taskID.uuidString }
+      if let images {
+        body["images"] = images.map { image -> [String: Any] in
+          var value: [String: Any] = ["id": image.id.uuidString]
+          if let data = image.data {
+            value["contentType"] = image.contentType; value["fileName"] = image.fileName
+            value["data"] = data.base64EncodedString()
+          }
+          return value
+        }
+      }
       return .comment(
         try await request(path("comments", id), method: id == nil ? "POST" : "PATCH", body: body))
+    case .recurrenceAction(let id, let action, let at):
+      var body: [String: Any] = ["action": action]
+      if action == "skip" { body.merge(try object(TaskCompletionPayload(completedAt: at ?? .now))) { _, new in new } }
+      let task: TaskRecord = try await request("tasks/\(id.uuidString)/recurrence-action", method: "POST", body: body)
+      return action == "deleteFuture" ? .deleted(.task, id) : .task(task)
     case .deleteTask(let id):
       try await remove("tasks", id)
       return .deleted(.task, id)
+    case .deleteCalendarBlock(let id):
+      try await remove("calendar-blocks", id)
+      return .deleted(.calendarBlock, id)
     case .deleteBoard(let id):
       try await remove("boards", id)
       return .deleted(.board, id)
@@ -99,6 +132,11 @@ public struct HTTPRepository: TaskSyncRemote, TaskOrderRepository {
       try await remove("comments", id)
       return .deleted(.comment, id)
     }
+  }
+  public func commentImage(commentID: UUID, imageID: UUID) async throws -> Data {
+    let data = try await send("comments/\(commentID.uuidString)/images/\(imageID.uuidString)", method: "GET")
+    guard data.count <= NoteAttachmentRules.maxStoredBytes else { throw RequestFailure.invalidAttachment }
+    return data
   }
   private func path(_ resource: String, _ id: UUID?) -> String {
     id.map { resource + "/" + $0.uuidString } ?? resource
@@ -139,3 +177,7 @@ public struct HTTPRepository: TaskSyncRemote, TaskOrderRepository {
     return data
   }
 }
+
+private struct TaskCompletionPayload: Encodable { let completedAt: Date }
+
+private struct CalendarBlockOccurrencePayload: Encodable { let startsAt: Date; let durationMinutes: Int }

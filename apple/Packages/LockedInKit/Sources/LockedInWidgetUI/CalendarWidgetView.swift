@@ -95,6 +95,8 @@ public struct CalendarWidgetView: View {
               VStack(alignment: .leading, spacing: 2) {
                 if let start = task.plannedAt {
                   Text(start, style: .time).font(.system(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(color)
+                } else if task.plannedDate != nil {
+                  Text("Весь день").font(.system(size: 10, weight: .semibold)).foregroundStyle(color)
                 }
                 Text(task.title).font(.system(size: 12, weight: .medium)).foregroundStyle(.primary)
                   .lineLimit(family == .systemLarge ? 1 : 2)

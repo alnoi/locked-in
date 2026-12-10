@@ -15,6 +15,8 @@ public struct LockedInRootView: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Bindable private var model: AppModel
+  @State private var projectReturnToBoard = false
+  @State private var projectFocus: ProjectFocus?
   @State private var destination: Destination? = .board
   @State private var navigationHistory = NavigationHistory(initial: Destination.board)
   #if os(iOS)
@@ -51,6 +53,7 @@ public struct LockedInRootView: View {
     }
       #if os(macOS)
       .bugReportAccess(model: model)
+      .task { await MacInstallationCompletion.finishIfInstalled() }
       #endif
       .task { await model.start() }
       #if os(iOS)
@@ -68,7 +71,11 @@ public struct LockedInRootView: View {
           consumeQuickEntry()
         } else if url.host == "task", let id = UUID(uuidString: url.lastPathComponent),
           let task = model.snapshot.tasks.first(where: { $0.id == id }) {
-          let date = task.plannedAt ?? task.deadlineAt
+          if model.snapshot.projects.contains(where: { $0.id == id }) {
+            openProject(id)
+            return
+          }
+          let date = task.plannedAt ?? task.plannedDay() ?? task.deadlineAt
             ?? task.deadlineDate.flatMap(DateOnly.parse) ?? .now
           search = ""
           model.calendarFocus = CalendarTaskFocus(taskID: id, date: date)
@@ -148,6 +155,8 @@ public struct LockedInRootView: View {
   }
   private func resetAccountNavigation() {
     destination = .board
+    projectFocus = nil
+    projectReturnToBoard = false
     navigationHistory = NavigationHistory(initial: .board)
     #if os(iOS)
     phoneHistory = PhoneNavigationHistory()
@@ -200,7 +209,8 @@ public struct LockedInRootView: View {
             .font(.caption).padding(10).background(.orange.opacity(0.1))
           }
           content.modifier(BackNavigationGesture(
-            enabled: canNavigateBack && navigationGesturesEnabled, back: navigateBack))
+            enabled: projectReturnToBoard && isProjectScreen && navigationGesturesEnabled,
+            back: returnToGeneralBoard))
         }
         .overlay {
           if let token = model.dayProgress.celebrationID {
@@ -278,6 +288,11 @@ public struct LockedInRootView: View {
     }
     .onChange(of: theme) { _, _ in model.publishWidgets() }
     .onChange(of: destination) { _, value in
+      if value != .projects { projectFocus = nil }
+      switch value {
+      case .projects: break
+      default: projectReturnToBoard = false
+      }
       model.dayProgress.setOverdueVisible(value == .overdue && scenePhase == .active)
       #if os(iOS)
       recordPhoneScreen()
@@ -304,6 +319,8 @@ public struct LockedInRootView: View {
       else if taskSheetActive && shortcut != .sidebar { pendingShortcut = shortcut }
       else { _ = handleShortcut(shortcut) }
     }
+    .environment(\.openProject, openProject)
+    .environment(\.revealProject, revealProject)
     .tint(Color.accent)
     .sheet(item: $taskPresentation, onDismiss: {
       taskSheetActive = false
@@ -312,8 +329,15 @@ public struct LockedInRootView: View {
         _ = handleShortcut(shortcut)
       }
     }) { presentation in
-      TaskEditor(model: model, presentation: presentation, saveOnOutside: destination == .calendar)
-        .onAppear { taskSheetActive = true }
+      Group {
+        if presentation.input.isProject == true || presentation.taskID.map({ id in
+          model.snapshot.projects.contains { $0.id == id }
+        }) == true {
+          ProjectEditor(model: model, presentation: presentation)
+        } else {
+          TaskEditor(model: model, presentation: presentation, saveOnOutside: destination == .calendar)
+        }
+      }.onAppear { taskSheetActive = true }
     }
     .sheet(item: $boardPresentation) { BoardEditor(model: model, presentation: $0) }
     .sheet(item: $listPresentation) { ListEditor(model: model, presentation: $0) }
@@ -380,7 +404,7 @@ public struct LockedInRootView: View {
       #endif
       List(selection: usesPhoneNavigation ? nil : $destination) {
         Section("Пространство") {
-          ForEach([Destination.today, .inbox, .calendar, .board], id: \.self) { route in
+          ForEach([Destination.today, .inbox, .calendar, .board, .projects], id: \.self) { route in
             sidebarLink(route) {
               Label(route.title(in: model.snapshot), systemImage: route.symbol)
             }.contextMenu {
@@ -422,7 +446,12 @@ public struct LockedInRootView: View {
             }
             .padding(.leading, CGFloat(entry.depth) * 14)
             .modifier(SidebarBoardReorder(id: entry.id, tree: boardTree, order: model.boardOrderIDs,
-              session: boardDragSession, save: model.saveBoardOrder))
+              session: boardDragSession, save: model.saveBoardOrder,
+              preview: AnyView(SidebarBoardReorderPreview(name: entry.board.name,
+                symbol: entry.board.parentID == nil ? "rectangle.stack" : "line.3.horizontal.decrease.circle",
+                count: TrackerRules.tasks(on: entry.id, snapshot: model.snapshot).filter { !$0.completed }.count,
+                depth: entry.depth, hasChildren: entry.hasChildren,
+                expanded: !collapsedBoardIDs.contains(entry.id)))))
             .tag(Destination.boardDetail(entry.id))
             .contextMenu {
               Button("Добавить дочернюю доску", systemImage: "folder.badge.plus") { newChildBoard(entry.id) }
@@ -611,11 +640,7 @@ public struct LockedInRootView: View {
           BoardScreen(
             model: model, boardID: id, search: search, showCompleted: showCompleted, open: openTask,
             create: { listID in
-              var input = TaskInput(listID: listID)
-              if let selection = TrackerRules.selection(for: id, snapshot: model.snapshot) {
-                input.tagIDs = Array(selection.tagIDs)
-              }
-              taskPresentation = TaskPresentation(input: input)
+              taskPresentation = TaskPresentation(input: withCurrentBoardTags(TaskInput(listID: listID)))
             }, createList: { newList() },
             editList: { list in
               listPresentation = ListPresentation(listID: list.id, input: ListInput(list))
@@ -624,12 +649,18 @@ public struct LockedInRootView: View {
               if let board = model.snapshot.boards.first(where: { $0.id == id }) {
                 boardPresentation = BoardPresentation(boardID: id, input: BoardInput(board))
               }
+            }, createProject: {
+              taskPresentation = TaskPresentation(input: withCurrentBoardTags(TaskInput(isProject: true)))
             }
           ).id(id)
         } else {
           EmptyState(
             symbol: "rectangle.stack", title: "Доска недоступна",
             message: "Возможно, она была удалена. Выбери другую доску в меню.")
+        }
+      case .projects:
+        ProjectsScreen(model: model, search: search, focus: projectFocus, openTask: openTask) {
+          taskPresentation = TaskPresentation(input: TaskInput(isProject: true))
         }
       case .tags:
         TagsScreen(model: model, select: { destination = .tag($0) })
@@ -696,7 +727,7 @@ public struct LockedInRootView: View {
       return true
     case .newInboxTask:
       guard model.canEdit else { return true }
-      if destination == .today || destination == .inbox { addTask() }
+      if destination == .today || destination == .inbox || destination == .projects || currentBoardID != nil { addTask() }
       else { taskPresentation = TaskPresentation(input: TaskInput()) }
       return true
     case .sidebar:
@@ -729,6 +760,37 @@ public struct LockedInRootView: View {
       hoverSidebar = false
     }
   }
+  private var isProjectScreen: Bool {
+    switch destination {
+    case .projects: return true
+    default: return false
+    }
+  }
+  private func returnToGeneralBoard() {
+    guard projectReturnToBoard, isProjectScreen else { return }
+    projectReturnToBoard = false
+    projectFocus = nil
+    search = ""
+    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { destination = .board }
+  }
+  private func revealProject(_ id: UUID) {
+    projectReturnToBoard = destination == .board || (projectReturnToBoard && isProjectScreen)
+    guard model.snapshot.projects.first(where: { $0.id == id })?.completed == false else {
+      openProject(id)
+      return
+    }
+    search = ""
+    projectFocus = ProjectFocus(projectID: id)
+    destination = .projects
+    #if os(iOS)
+    if usesPhoneNavigation { compactColumn = .detail }
+    #endif
+  }
+  private func openProject(_ id: UUID) {
+    guard let stored = model.snapshot.tasks.first(where: { $0.id == id }),
+      TaskProjects.isProject(stored, in: model.snapshot.tasks) else { return }
+    taskPresentation = TaskPresentation(taskID: id, input: TaskInput(stored))
+  }
   private func openTask(_ task: TaskRecord) {
     taskPresentation = TaskPresentation(taskID: task.id, input: TaskInput(task))
   }
@@ -744,15 +806,18 @@ public struct LockedInRootView: View {
   }
   private func addTask() {
     var input = TaskInput()
+    if destination == .projects { input.isProject = true }
     if destination == .today { input.plannedAt = .now }
     if case .list(let id) = destination { input.listID = id }
-    if let id = currentBoardID,
-      let selection = TrackerRules.selection(for: id, snapshot: model.snapshot)
-    {
-      input.tagIDs = Array(selection.tagIDs)
-    }
+    input = withCurrentBoardTags(input)
     if case .tag(let id) = destination { input.tagIDs = [id] }
     taskPresentation = TaskPresentation(input: input)
+  }
+  private func withCurrentBoardTags(_ input: TaskInput) -> TaskInput {
+    guard let id = currentBoardID,
+      let selection = TrackerRules.selection(for: id, snapshot: model.snapshot) else { return input }
+    let own = TaskTagInheritance.union(input.ownTagIDs ?? input.tagIDs, Array(selection.tagIDs))
+    return TaskTagInheritance.applying(input, own: own, inherited: [])
   }
   private var currentBoardID: UUID? {
     switch destination ?? .board {

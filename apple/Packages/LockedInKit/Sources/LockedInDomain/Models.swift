@@ -1,6 +1,7 @@
 import Foundation
 
 public struct TaskRecord: Codable, Identifiable, Hashable, Sendable {
+  public var recurrence: TaskRecurrence?
   public var id: UUID
   public var title: String
   public var description: String?
@@ -9,12 +10,14 @@ public struct TaskRecord: Codable, Identifiable, Hashable, Sendable {
   public var isProject: Bool?
   public var deadlineDate: String?
   public var deadlineAt: Date?
+  public var plannedDate: String?
   public var plannedAt: Date?
   public var durationMinutes: Int?
   public var reminderMode: ReminderMode?
   public var reminderMinutesBefore: Int?
   public var completed: Bool
   public var tagIDs: [UUID]
+  public var ownTagIDs: [UUID]?
   public var createdAt: Date
   public var updatedAt: Date
 
@@ -28,12 +31,14 @@ public struct TaskRecord: Codable, Identifiable, Hashable, Sendable {
     isProject = input.isProject
     deadlineDate = input.deadlineDate
     deadlineAt = input.deadlineAt
+    plannedDate = input.plannedDate
     plannedAt = input.plannedAt
     durationMinutes = input.durationMinutes
     reminderMode = input.reminderMode
     reminderMinutesBefore = input.reminderMinutesBefore
     self.completed = completed
     tagIDs = input.tagIDs
+    ownTagIDs = input.ownTagIDs ?? (input.parentID == nil ? input.tagIDs : nil)
     self.createdAt = createdAt
     updatedAt = .now
   }
@@ -42,7 +47,10 @@ public struct TaskRecord: Codable, Identifiable, Hashable, Sendable {
   }
 }
 
-public struct TaskInput: Codable, Equatable, Sendable {
+public struct TaskInput: Codable, Hashable, Sendable {
+  public var recurrence: RecurrenceRule?
+  public var clearRecurrence: Bool?
+  public var recurrenceScope: String?
   public var inheritProjectTags: Bool?
   public var title: String
   public var description: String?
@@ -51,17 +59,19 @@ public struct TaskInput: Codable, Equatable, Sendable {
   public var isProject: Bool?
   public var deadlineDate: String?
   public var deadlineAt: Date?
+  public var plannedDate: String?
   public var plannedAt: Date?
   public var durationMinutes: Int?
   public var reminderMode: ReminderMode?
   public var reminderMinutesBefore: Int?
   public var tagIDs: [UUID]
+  public var ownTagIDs: [UUID]?
   public init(
     title: String = "", description: String? = nil, listID: UUID? = nil, parentID: UUID? = nil,
-    deadlineDate: String? = nil, deadlineAt: Date? = nil, plannedAt: Date? = nil,
+    deadlineDate: String? = nil, deadlineAt: Date? = nil, plannedAt: Date? = nil, plannedDate: String? = nil,
     durationMinutes: Int? = nil, reminderMode: ReminderMode? = nil,
     reminderMinutesBefore: Int? = nil,
-    tagIDs: [UUID] = [], isProject: Bool? = nil
+    tagIDs: [UUID] = [], isProject: Bool? = nil, ownTagIDs: [UUID]? = nil
   ) {
     self.title = title
     self.description = description
@@ -70,19 +80,21 @@ public struct TaskInput: Codable, Equatable, Sendable {
     self.isProject = isProject
     self.deadlineDate = deadlineDate
     self.deadlineAt = deadlineAt
+    self.plannedDate = plannedDate
     self.plannedAt = plannedAt
     self.durationMinutes = durationMinutes
     self.reminderMode = reminderMode
     self.reminderMinutesBefore = reminderMinutesBefore
     self.tagIDs = tagIDs
+    self.ownTagIDs = ownTagIDs
   }
   public init(_ task: TaskRecord) {
     self.init(
       title: task.title, description: task.description, listID: task.listID,
       parentID: task.parentID,
-      deadlineDate: task.deadlineDate, deadlineAt: task.deadlineAt, plannedAt: task.plannedAt,
+      deadlineDate: task.deadlineDate, deadlineAt: task.deadlineAt, plannedAt: task.plannedAt, plannedDate: task.plannedDate,
       durationMinutes: task.durationMinutes, reminderMode: task.reminderMode,
-      reminderMinutesBefore: task.reminderMinutesBefore, tagIDs: task.tagIDs, isProject: task.isProject)
+      reminderMinutesBefore: task.reminderMinutesBefore, tagIDs: task.tagIDs, isProject: task.isProject, ownTagIDs: task.ownTagIDs)
   }
 }
 
@@ -181,16 +193,25 @@ public struct CommentRecord: Codable, Identifiable, Sendable {
   public var id: UUID
   public var taskID: UUID
   public var text: String
+  public var images: [NoteImage]
   public var createdAt: Date
   public var updatedAt: Date
-  public init(id: UUID = UUID(), taskID: UUID, text: String, createdAt: Date = .now) {
-    self.id = id
-    self.taskID = taskID
-    self.text = text
-    self.createdAt = createdAt
-    updatedAt = .now
+  public init(id: UUID = UUID(), taskID: UUID, text: String, images: [NoteImage] = [], createdAt: Date = .now) {
+    self.id = id; self.taskID = taskID; self.text = text; self.images = images
+    self.createdAt = createdAt; updatedAt = .now
+  }
+  private enum CodingKeys: String, CodingKey { case id, taskID, text, images, createdAt, updatedAt }
+  public init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    id = try values.decode(UUID.self, forKey: .id)
+    taskID = try values.decode(UUID.self, forKey: .taskID)
+    text = try values.decode(String.self, forKey: .text)
+    images = try values.decodeIfPresent([NoteImage].self, forKey: .images) ?? []
+    createdAt = try values.decode(Date.self, forKey: .createdAt)
+    updatedAt = try values.decode(Date.self, forKey: .updatedAt)
   }
 }
+
 public struct UserRecord: Codable, Equatable, Sendable {
   public var id: UUID
   public var username: String
@@ -213,6 +234,8 @@ public struct UserRecord: Codable, Equatable, Sendable {
   }
 }
 public struct Snapshot: Codable, Sendable {
+  public var calendarBlocks: [CalendarBlockRecord]
+  public var recurrenceExclusions: [UUID]?
   public var user: UserRecord
   public var tasks: [TaskRecord]
   public var boards: [BoardRecord]
@@ -223,7 +246,7 @@ public struct Snapshot: Codable, Sendable {
   public init(
     user: UserRecord = UserRecord(), tasks: [TaskRecord] = [], boards: [BoardRecord] = [],
     lists: [TaskList] = [],
-    tags: [TagRecord] = [], comments: [CommentRecord] = [], taskOrder: TaskOrder? = nil
+    tags: [TagRecord] = [], comments: [CommentRecord] = [], taskOrder: TaskOrder? = nil, calendarBlocks: [CalendarBlockRecord] = []
   ) {
     self.user = user
     self.tasks = tasks
@@ -231,20 +254,51 @@ public struct Snapshot: Codable, Sendable {
     self.lists = lists
     self.tags = tags
     self.comments = comments
+    self.calendarBlocks = calendarBlocks
     self.taskOrder = taskOrder
+    TaskTagInheritance.refresh(&self.tasks)
   }
+  public var actionableTasks: [TaskRecord] { TaskProjects.taskRecords(in: tasks).filter { !$0.isSkipped } }
+  public var currentTasks: [TaskRecord] {
+    let records = actionableTasks
+    let now = Date.now
+    var todayByTimeZone: [String: String] = [:]
+    var available = Set<UUID>()
+    for task in records {
+      guard let recurrence = task.recurrence, !task.completed else {
+        available.insert(task.id)
+        continue
+      }
+      let today: String
+      if let cached = todayByTimeZone[recurrence.rule.timeZone] { today = cached }
+      else {
+        today = recurrence.rule.day(now)
+        todayByTimeZone[recurrence.rule.timeZone] = today
+      }
+      if task.isAvailable(on: today) { available.insert(task.id) }
+    }
+    let groups = Dictionary(grouping: records.filter { !$0.completed && $0.recurrence != nil }, by: { $0.recurrence!.seriesID })
+    let upcoming = Set(groups.values.compactMap { tasks -> UUID? in
+      guard !tasks.contains(where: { available.contains($0.id) }) else { return nil }
+      return tasks.min { $0.recurrence!.date < $1.recurrence!.date }?.id
+    })
+    return records.filter { available.contains($0.id) || upcoming.contains($0.id) }
+  }
+  public var projects: [ProjectRecord] { TaskProjects.projects(in: tasks) }
   public var rootLists: [TaskList] { ListOrdering.sorted(lists) }
   public var generalBoard: BoardRecord? { boards.first(where: \.isGeneral) }
   public var owningBoards: [BoardRecord] { boards.filter { $0.parentID == nil } }
-  private enum CodingKeys: String, CodingKey { case user, tasks, boards, lists, tags, comments, taskOrder }
+  private enum CodingKeys: String, CodingKey { case user, tasks, boards, lists, tags, comments, taskOrder, recurrenceExclusions, calendarBlocks }
   public init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
+    calendarBlocks = try values.decodeIfPresent([CalendarBlockRecord].self, forKey: .calendarBlocks) ?? []
     user = try values.decode(UserRecord.self, forKey: .user)
     tasks = try values.decode([TaskRecord].self, forKey: .tasks)
     lists = try values.decode([TaskList].self, forKey: .lists)
     tags = try values.decode([TagRecord].self, forKey: .tags)
     comments = try values.decode([CommentRecord].self, forKey: .comments)
     taskOrder = try values.decodeIfPresent(TaskOrder.self, forKey: .taskOrder)
+    recurrenceExclusions = try values.decodeIfPresent([UUID].self, forKey: .recurrenceExclusions)
     if let saved = try values.decodeIfPresent([BoardRecord].self, forKey: .boards) {
       boards = saved
     } else {
@@ -269,6 +323,7 @@ public struct Snapshot: Codable, Sendable {
         return value
       }
     }
+    TaskTagInheritance.refresh(&tasks)
   }
   private struct LegacyList: Decodable {
     var id: UUID
@@ -284,20 +339,26 @@ public struct Snapshot: Codable, Sendable {
 public enum Change: Sendable {
   case restore(ChangeResult)
   case task(UUID?, TaskInput)
-  case completed(UUID, Bool)
+  case completed(UUID, Bool, at: Date? = nil)
+  case calendarBlock(UUID?, CalendarBlockInput)
+  case calendarBlockOccurrence(UUID, occurrenceDate: String, startsAt: Date, durationMinutes: Int)
+  case resetCalendarBlockOccurrence(UUID, occurrenceDate: String)
   case board(UUID?, BoardInput)
   case list(UUID?, ListInput)
   case tag(UUID?, name: String, color: String)
-  case comment(UUID?, taskID: UUID, text: String)
+  case comment(UUID?, taskID: UUID, text: String, images: [NoteImage]? = nil)
+  case recurrenceAction(UUID, String, at: Date? = nil)
   case deleteTask(UUID)
+  case deleteCalendarBlock(UUID)
   case deleteBoard(UUID)
   case deleteList(UUID)
   case deleteTag(UUID)
   case deleteComment(UUID)
 }
-public enum ResourceKind: Sendable { case task, board, list, tag, comment }
+public enum ResourceKind: Sendable { case task, board, list, tag, comment, calendarBlock }
 public enum ChangeResult: Sendable {
   case task(TaskRecord)
+  case calendarBlock(CalendarBlockRecord)
   case board(BoardRecord)
   case list(TaskList)
   case tag(TagRecord)

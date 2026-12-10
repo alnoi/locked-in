@@ -46,6 +46,11 @@ private final class BackTrackpadView: NSView {
   }
   deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
   private func handle(_ event: NSEvent) -> NSEvent? {
+    if triggered, event.window === window, window?.isKeyWindow == true,
+      !event.phase.contains(.began), event.timestamp - lastEvent <= 0.3 {
+      lastEvent = event.timestamp
+      return nil
+    }
     guard enabled, event.window === window, window?.isKeyWindow == true,
       window?.attachedSheet == nil, !LandingDragView.isDragging,
       bounds.contains(convert(event.locationInWindow, from: nil)) else {
@@ -54,6 +59,8 @@ private final class BackTrackpadView: NSView {
       return event
     }
     if event.type == .swipe {
+      if event.timestamp - lastEvent > 0.3 { triggered = false }
+      lastEvent = event.timestamp
       guard event.deltaX > 0, !triggered else { return event }
       triggered = true
       back?()

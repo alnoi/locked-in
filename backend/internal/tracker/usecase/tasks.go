@@ -11,6 +11,9 @@ import (
 
 func (u *UseCase) GetTasks(ctx context.Context, scope *uuid.UUID, filters models.GetTasksFilters) (models.GetTasksOut, error) {
 	filters.Scope = scope
+	if err := u.refreshRecurrences(ctx, scope); err != nil {
+		return models.GetTasksOut{}, err
+	}
 	if filters.ListID != nil {
 		if _, err := u.GetList(ctx, scope, *filters.ListID); err != nil {
 			return models.GetTasksOut{}, err
@@ -40,6 +43,10 @@ func (u *UseCase) GetTasks(ctx context.Context, scope *uuid.UUID, filters models
 	if err != nil {
 		return models.GetTasksOut{}, err
 	}
+	items, err = u.decorateRecurrences(ctx, scope, items)
+	if err != nil {
+		return models.GetTasksOut{}, err
+	}
 	return models.GetTasksOut{Items: items, Total: total}, nil
 }
 func (u *UseCase) GetTask(ctx context.Context, scope *uuid.UUID, id uuid.UUID) (models.Task, error) {
@@ -49,6 +56,10 @@ func (u *UseCase) GetTask(ctx context.Context, scope *uuid.UUID, id uuid.UUID) (
 	}
 	if len(values) == 0 {
 		return models.Task{}, apperr.ErrNotFound()
+	}
+	values, err = u.decorateRecurrences(ctx, scope, values)
+	if err != nil {
+		return models.Task{}, err
 	}
 	return values[0], nil
 }
@@ -62,8 +73,8 @@ func (u *UseCase) CreateTask(ctx context.Context, scope *uuid.UUID, in *models.C
 				return err
 			}
 			if len(existing) > 0 {
-				result = existing[0]
-				return nil
+				result, err = u.GetTask(ctx, scope, existing[0].ID)
+				return err
 			}
 		}
 		var parent models.Task
@@ -77,7 +88,12 @@ func (u *UseCase) CreateTask(ctx context.Context, scope *uuid.UUID, in *models.C
 		in.TagIDs = domain.ResolveOwnTaskTags(models.TaskTagSelection{
 			RequestedTagIDs: &in.TagIDs, OwnTagIDs: in.OwnTagIDs, ParentTagIDs: parent.TagIDs,
 		})
-		value := models.Task{IsProject: in.IsProject, Title: in.Title, Description: in.Description, ListID: in.ListID, ParentID: in.ParentID, DeadlineDate: in.DeadlineDate, DeadlineAt: in.DeadlineAt, PlannedAt: in.PlannedAt, DurationMinutes: in.DurationMinutes, ReminderMode: in.ReminderMode, ReminderMinutesBefore: in.ReminderMinutesBefore, OwnTagIDs: in.TagIDs, TagIDs: domain.InheritProjectTags(in.TagIDs, parent.TagIDs)}
+		value := models.Task{IsProject: in.IsProject, Title: in.Title, Description: in.Description, ListID: in.ListID, ParentID: in.ParentID, DeadlineDate: in.DeadlineDate, DeadlineAt: in.DeadlineAt, PlannedDate: in.PlannedDate, PlannedAt: in.PlannedAt, DurationMinutes: in.DurationMinutes, ReminderMode: in.ReminderMode, ReminderMinutesBefore: in.ReminderMinutesBefore, OwnTagIDs: in.TagIDs, TagIDs: domain.InheritProjectTags(in.TagIDs, parent.TagIDs)}
+		value, err := domain.ConstrainProjectDeadline(value, parent)
+		if err != nil {
+			return err
+		}
+		in.DeadlineDate, in.DeadlineAt, in.ReminderMode = value.DeadlineDate, value.DeadlineAt, value.ReminderMode
 		if err := u.validateTask(ctx, scope, value); err != nil {
 			return err
 		}
@@ -91,6 +107,10 @@ func (u *UseCase) CreateTask(ctx context.Context, scope *uuid.UUID, in *models.C
 		created.OwnTagIDs = in.TagIDs
 		created.TagIDs = value.TagIDs
 		result = created
+		if in.Recurrence != nil {
+			result, err = u.configureRecurrence(ctx, scope, created, in.Recurrence, false)
+			return err
+		}
 		return nil
 	})
 	return result, err
@@ -106,6 +126,9 @@ func (u *UseCase) UpdateTask(ctx context.Context, scope *uuid.UUID, in *models.U
 		if err != nil {
 			return err
 		}
+		if err := domain.ValidateRecurrenceDateUpdate(current, value, in.ClearRecurrence); err != nil {
+			return err
+		}
 		var parent models.Task
 		if value.ParentID != nil {
 			parent, err = u.GetTask(ctx, scope, *value.ParentID)
@@ -118,6 +141,16 @@ func (u *UseCase) UpdateTask(ctx context.Context, scope *uuid.UUID, in *models.U
 			ParentTagIDs: parent.TagIDs, RequestedTagIDs: in.TagIDs, OwnTagIDs: in.OwnTagIDs,
 		})
 		value.TagIDs = domain.InheritProjectTags(value.OwnTagIDs, parent.TagIDs)
+		constrained, err := domain.ConstrainProjectDeadline(value, parent)
+		if err != nil {
+			return err
+		}
+		if patch := domain.ProjectDeadlineUpdate(value, constrained); patch != nil {
+			in.DeadlineDate, in.DeadlineAt = patch.DeadlineDate, patch.DeadlineAt
+			in.ClearDeadlineDate, in.ClearDeadlineAt = patch.ClearDeadlineDate, patch.ClearDeadlineAt
+			in.ReminderMode = patch.ReminderMode
+		}
+		value = constrained
 		if err := u.validateTask(ctx, scope, value); err != nil {
 			return err
 		}
@@ -130,15 +163,33 @@ func (u *UseCase) UpdateTask(ctx context.Context, scope *uuid.UUID, in *models.U
 				return err
 			}
 		}
+		if err := u.constrainProjectChildren(ctx, scope, updated); err != nil {
+			return err
+		}
 		updated.OwnTagIDs = value.OwnTagIDs
 		updated.TagIDs = value.TagIDs
-		result = updated
-		return nil
+		updated.Recurrence = current.Recurrence
+		rule := in.Recurrence
+		if in.RecurrenceScope == "future" && rule == nil && current.Recurrence != nil {
+			value := current.Recurrence.Rule
+			value.ID = uuid.New()
+			value.StartDate = current.Recurrence.Date
+			if value.Count != nil {
+				count := max(1, *value.Count-current.Recurrence.Index)
+				value.Count = &count
+			}
+			rule = &value
+		}
+		result, err = u.configureRecurrence(ctx, scope, updated, rule, in.ClearRecurrence)
+		return err
 	})
 	return result, err
 }
 func (u *UseCase) DeleteTask(ctx context.Context, scope *uuid.UUID, id uuid.UUID) error {
 	return u.mutate(ctx, scope, func(ctx context.Context) error {
+		if err := u.markOccurrenceException(ctx, scope, id); err != nil {
+			return err
+		}
 		count, err := u.dependencies.Tasks.GetTasksCount(ctx, models.GetTasksFilters{Scope: scope, ParentID: &id})
 		if err != nil {
 			return err
@@ -157,6 +208,9 @@ func (u *UseCase) DeleteTask(ctx context.Context, scope *uuid.UUID, id uuid.UUID
 	})
 }
 func (u *UseCase) validateTask(ctx context.Context, scope *uuid.UUID, value models.Task) error {
+	if value.IsProject && value.Recurrence != nil {
+		return apperr.ErrValidation()
+	}
 	if err := models.ValidateTask(value); err != nil {
 		return err
 	}
@@ -191,8 +245,21 @@ func (u *UseCase) validateTask(ctx context.Context, scope *uuid.UUID, value mode
 func (u *UseCase) SetTaskCompleted(ctx context.Context, scope *uuid.UUID, in *models.SetTaskCompletedIn) (models.Task, error) {
 	var result models.Task
 	err := u.mutate(ctx, scope, func(ctx context.Context) error {
-		var err error
-		result, err = u.dependencies.Tasks.SetTaskCompleted(ctx, scope, in)
+		previous, err := u.GetTask(ctx, scope, in.ID)
+		if err != nil {
+			return err
+		}
+		if _, err = u.dependencies.Tasks.SetTaskCompleted(ctx, scope, in); err != nil {
+			return err
+		}
+		result, err = u.GetTask(ctx, scope, in.ID)
+		if err != nil {
+			return err
+		}
+		if err = u.recurrenceCompletion(ctx, scope, result, previous.Completed, in.CompletedAt); err != nil {
+			return err
+		}
+		result, err = u.GetTask(ctx, scope, in.ID)
 		return err
 	})
 	return result, err
@@ -211,8 +278,32 @@ func (u *UseCase) RestoreTask(ctx context.Context, scope *uuid.UUID, id uuid.UUI
 		if err := u.validateTask(ctx, scope, value); err != nil {
 			return err
 		}
-		result = value
-		return nil
+		if value.ParentID != nil {
+			parent, err := u.GetTask(ctx, scope, *value.ParentID)
+			if err != nil {
+				return err
+			}
+			constrained, err := domain.ConstrainProjectDeadline(value, parent)
+			if err != nil {
+				return err
+			}
+			if patch := domain.ProjectDeadlineUpdate(value, constrained); patch != nil {
+				value, err = u.dependencies.Tasks.UpdateTask(ctx, scope, patch)
+				if err != nil {
+					return err
+				}
+			}
+		}
+		if err := u.constrainProjectChildren(ctx, scope, value); err != nil {
+			return err
+		}
+		if !value.Completed {
+			if err := u.recurrenceCompletion(ctx, scope, value, true, nil); err != nil {
+				return err
+			}
+		}
+		result, err = u.GetTask(ctx, scope, id)
+		return err
 	})
 	return result, err
 }

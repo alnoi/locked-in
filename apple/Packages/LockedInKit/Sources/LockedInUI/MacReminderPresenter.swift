@@ -223,7 +223,7 @@ import LockedInData
       }.padding(.leading, 10).frame(width: 328, height: 164)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
         .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.12)) }
-        .shadow(color: .black.opacity(0.25), radius: 12, y: 5)
+        .themeShadow(darkOpacity: 0.25, lightOpacity: 0.08, radius: 12, y: 5)
         .offset(x: appeared ? 0 : 34).scaleEffect(appeared ? 1 : 0.96, anchor: .trailing).opacity(
           appeared ? 1 : 0
         )

@@ -35,7 +35,7 @@ struct DayCompletionCelebration: View {
       }.padding(.horizontal, 30).padding(.vertical, 20)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
         .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.12)) }
-        .shadow(color: .black.opacity(0.12), radius: 18, y: 8).padding(.top, 24)
+        .themeShadow(darkOpacity: 0.12, lightOpacity: 0.04, radius: 18, y: 8).padding(.top, 24)
     }.allowsHitTesting(false)
       .accessibilityElement(children: .combine)
       .task(id: token) {

@@ -51,7 +51,7 @@ struct TaskListScreen: View {
         ScrollView {
           LazyVStack(spacing: 6) {
             TaskReorderGroup(model: model, tasks: tasks, session: taskDragSession, open: open,
-              includeHiddenProjectParents: false, restrictedMenu: true)
+              restrictedMenu: true)
           }.padding(.horizontal, 16).padding(.vertical, 8)
         }.refreshable { await model.refresh() }
       } else {
@@ -80,14 +80,13 @@ struct TaskListScreen: View {
   private var taskCards: some View {
     TaskReorderGroup(model: model, tasks: tasks, session: taskDragSession, open: open,
       reorderEnabled: destination != .completed,
-      includeHiddenProjectParents: destination != .today && destination != .overdue && destination != .completed,
       newestCompletedFirst: destination == .completed)
   }
   @ViewBuilder private func quickEntry(_ proxy: ScrollViewProxy) -> some View {
     if hasQuickEntry {
       QuickTaskCard(model: model, listID: nil, planForToday: destination == .today) {
         withAnimation(.easeOut(duration: 0.1)) {
-          proxy.scrollTo(QuickTaskScrollTarget(listID: nil), anchor: .bottom)
+          proxy.scrollTo(QuickTaskScrollTarget(listID: nil))
         }
       }.id(QuickTaskScrollTarget(listID: nil))
     }
@@ -121,11 +120,16 @@ struct TaskRow: View {
   var task: TaskRecord
   var open: () -> Void
   var restrictedMenu = false
+  var showsListStatus = false
+  @Environment(\.revealProject) private var revealProject
+  @Environment(\.currentProjectID) private var currentProjectID
   @State private var showInspector = false
   @State private var confirmDelete = false
+  @State private var projectEditor: TaskPresentation?
   @State private var completing = false
   private var displayedCompleted: Bool { task.completed || completing }
   @Environment(\.mergedTaskCard) private var mergedCard
+  @Environment(\.isReorderPreview) private var isPreview
   @Environment(\.centeredTaskInspector) private var centeredInspector
   private func openInspector() {
     #if os(macOS)
@@ -166,11 +170,15 @@ struct TaskRow: View {
         .contentTransition(.symbolEffect(.replace))
       }.buttonStyle(.plain).disabled(!model.canEdit || completing).padding(.top, 2)
         .accessibilityLabel(task.completed ? "Вернуть в работу" : "Завершить задачу")
+      VStack(alignment: .leading, spacing: 4) {
       Button(action: openInspector) {
         VStack(alignment: .leading, spacing: 3) {
           HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(task.title).font(.body.weight(.medium)).strikethrough(displayedCompleted)
               .foregroundStyle(task.completed ? .secondary : .primary)
+            if let recurrence = task.recurrence {
+              Image(systemName: "repeat").font(.caption).foregroundStyle(Color.accent).help(recurrence.rule.summary)
+            }
             PendingSyncBadge(pending: model.visibleUnsyncedTaskIDs.contains(task.id))
             Spacer(minLength: 0)
             if task.deadlineDate != nil || task.deadlineAt != nil {
@@ -178,11 +186,11 @@ struct TaskRow: View {
             }
           }
           if let date = task.deadlineAt ?? task.deadlineDate.flatMap(DateOnly.parse)
-            ?? task.plannedAt
+            ?? task.plannedAt ?? task.plannedDate.flatMap(DateOnly.parse) ?? task.recurrence.map({ $0.rule.date($0.date) })
           {
             Text(
               date.formatted(
-                task.deadlineDate != nil && task.deadlineAt == nil
+                (task.deadlineDate != nil && task.deadlineAt == nil) || (task.plannedDate != nil && task.deadlineAt == nil) || (task.plannedAt == nil && task.deadlineAt == nil && task.recurrence != nil)
                   ? .dateTime.day().month() : .dateTime.day().month().hour().minute())
             )
             .font(.caption).foregroundStyle(isOverdue ? Color.red : Color.secondary)
@@ -193,6 +201,25 @@ struct TaskRow: View {
           }
         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
       }.buttonStyle(.plain)
+      if let parent = TaskProjects.project(of: task, in: model.snapshot.tasks), parent.id != currentProjectID {
+        Button { revealProject(parent.id) } label: {
+          Label(parent.title, systemImage: "square.stack")
+            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).help("Открыть проект «" + parent.title + "»")
+          .contextMenu {
+            Button("Изменить проект", systemImage: "pencil") {
+              if let stored = model.snapshot.tasks.first(where: { $0.id == parent.id }) {
+                projectEditor = TaskPresentation(taskID: parent.id, input: TaskInput(stored))
+              }
+            }.disabled(!model.canEdit)
+          }
+      }
+      if showsListStatus {
+        Text("Статус: " + (displayedCompleted ? "Готово" : model.snapshot.lists.first { $0.id == task.listID }?.name ?? "Входящие"))
+          .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+      }
+      }
       let urls = TaskLinks(stored: task.description).urls
       if let url = urls.first {
         Link(destination: url) {
@@ -217,65 +244,78 @@ struct TaskRow: View {
     }
     #if os(macOS)
       .background {
-        MacTaskInspector(model: model, task: task, centered: centeredInspector, isPresented: $showInspector).allowsHitTesting(
-          false)
+        if !isPreview {
+          MacTaskInspector(model: model, task: task, centered: centeredInspector, isPresented: $showInspector).allowsHitTesting(false)
+        }
       }
     #endif
     .contextMenu {
-      if !mergedCard || task.parentID != nil {
       if restrictedMenu {
-        Button("Запланировать заново", systemImage: "calendar.badge.clock") {
-          #if os(macOS)
-            showInspector = true
-          #else
-            open()
-          #endif
-        }.disabled(!model.canEdit)
+        Button("Запланировать заново", systemImage: "calendar.badge.clock") { editTask() }
+          .disabled(!model.canEdit)
         Button("Удалить задачу", role: .destructive) { confirmDelete = true }
           .disabled(!model.canEdit)
       } else {
-      Button("Удалить задачу", role: .destructive) { confirmDelete = true }
-        .disabled(!model.canEdit)
-      Menu("Добавить тег") {
-        if model.snapshot.tags.isEmpty { Text("Пока нет тегов") }
-        ForEach(model.snapshot.tags) { tag in
-          Toggle(tag.name, isOn: Binding(
-            get: { task.tagIDs.contains(tag.id) },
-            set: { selected in
-              guard let current = model.snapshot.tasks.first(where: { $0.id == task.id }) else { return }
-              var input = TaskInput(current)
-              input.tagIDs.removeAll { $0 == tag.id }
-              if selected { input.tagIDs.append(tag.id) }
+        Button("Удалить задачу", role: .destructive) { confirmDelete = true }.disabled(!model.canEdit)
+        Menu("Добавить тег") {
+          if model.snapshot.tags.isEmpty { Text("Пока нет тегов") }
+          ForEach(model.snapshot.tags) { tag in
+            Toggle(tag.name, isOn: Binding(
+              get: { task.tagIDs.contains(tag.id) },
+              set: { selected in
+                guard let current = model.snapshot.tasks.first(where: { $0.id == task.id }) else { return }
+                var input = TaskInput(current)
+                let inherited = TaskProjects.project(of: current, in: model.snapshot.tasks)?.tagIDs ?? []
+                input = TaskTagInheritance.setting(tag.id, selected: selected, input: input, inherited: inherited)
+                model.perform(.task(task.id, input))
+              })).disabled(TaskProjects.project(of: task, in: model.snapshot.tasks)?.tagIDs.contains(tag.id) == true)
+          }
+        }.disabled(!model.canEdit)
+        TaskCalendarMenuItem(model: model, task: task, replan: editTask)
+      if task.recurrence != nil && !task.completed {
+        Button("Пропустить повторение", systemImage: "forward.end") { model.perform(.recurrenceAction(task.id, "skip")) }
+          .disabled(!model.canEdit)
+      }
+
+          Button("Преобразовать в проект") { model.convertToProject(task.id) }
+            .disabled(!model.canEdit || task.parentID != nil || task.recurrence != nil)
+          Menu("Переместить в проект") {
+            ForEach(model.projectDestinations(for: task)) { project in
+              Button(project.title) { model.moveTask(task.id, intoProject: project.id) }
+            }
+          }.disabled(!model.canEdit || model.projectDestinations(for: task).isEmpty)
+          if task.parentID != nil {
+            Button("Убрать из проекта") {
+              var input = TaskInput(task)
+              input.parentID = nil
               model.perform(.task(task.id, input))
-            }))
-        }
-      }.disabled(!model.canEdit)
-      TaskCalendarMenuItem(model: model, task: task) {
-        #if os(macOS)
-          showInspector = true
-        #else
-          open()
-        #endif
-      }
-      Button("Преобразовать в проект") { model.convertToProject(task.id) }.disabled(!model.canEdit || task.parentID != nil
-        || model.snapshot.tasks.contains { $0.parentID == task.id })
-      Menu("Переместить в список") {
-        Button("Входящие") { model.move(task.id, to: nil, includingProject: false) }
-        ForEach(model.snapshot.rootLists) { list in
-          Button(list.name) { model.move(task.id, to: list.id, includingProject: false) }
-        }
-      }.disabled(!model.canEdit)
-      Menu("Переместить в проект") {
-        ForEach(model.projectDestinations(for: task)) { project in
-          Button(project.title) { model.moveTask(task.id, intoProject: project.id) }
-        }
-      }.disabled(!model.canEdit || model.projectDestinations(for: task).isEmpty)
-      }
+            }.disabled(!model.canEdit)
+          }
+        Menu("Переместить в список") {
+          Button("Входящие") { model.move(task.id, to: nil) }
+          ForEach(model.snapshot.rootLists) { list in
+            Button(list.name) { model.move(task.id, to: list.id) }
+          }
+        }.disabled(!model.canEdit)
       }
     }
+    #if os(macOS)
+    .onAppear { TaskTagMenuHeight.install() }
+    #endif
+    .sheet(item: $projectEditor) { ProjectEditor(model: model, presentation: $0) }
     .confirmationDialog("Удалить задачу?", isPresented: $confirmDelete, titleVisibility: .visible) {
-      Button("Удалить", role: .destructive) { model.perform(.deleteTask(task.id)) }
+      if task.recurrence != nil {
+        Button("Только это повторение", role: .destructive) { model.perform(.deleteTask(task.id)) }
+        Button("Это и следующие", role: .destructive) { model.perform(.recurrenceAction(task.id, "deleteFuture")) }
+      } else { Button("Удалить", role: .destructive) { model.perform(.deleteTask(task.id)) } }
       Button("Отмена", role: .cancel) {}
     }
+  }
+  private func editTask() {
+    #if os(macOS)
+    showInspector = true
+    #else
+    open()
+    #endif
   }
 }

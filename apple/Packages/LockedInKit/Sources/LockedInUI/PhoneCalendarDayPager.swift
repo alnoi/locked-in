@@ -10,6 +10,7 @@ struct PhoneCalendarAccentHost<Content: View>: View {
 
 struct PhoneCalendarDayPager<Content: View>: UIViewControllerRepresentable {
   @Binding var day: Date
+  var isTaskDragging = false
   var content: (Date) -> Content
 
   func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -24,6 +25,17 @@ struct PhoneCalendarDayPager<Content: View>: UIViewControllerRepresentable {
   func updateUIViewController(_ controller: UIPageViewController, context: Context) {
     let coordinator = context.coordinator
     coordinator.parent = self
+    if coordinator.wasTaskDragging && !isTaskDragging, let visible = controller.viewControllers?.first,
+      let page = visible as? UIHostingController<PhoneCalendarAccentHost<Content>> {
+      let target = Calendar.current.startOfDay(for: day)
+      coordinator.pages = coordinator.pages.filter { $0.value !== page && $0.key != target }
+      coordinator.pages[target] = page
+    }
+    coordinator.wasTaskDragging = isTaskDragging
+    for scroll in controller.view.subviews.compactMap({ $0 as? UIScrollView }) {
+      scroll.isScrollEnabled = !isTaskDragging
+    }
+    guard !isTaskDragging else { return }
     for (date, page) in coordinator.pages { page.rootView = PhoneCalendarAccentHost(content: content(date)) }
     guard !coordinator.transitioning, let visible = controller.viewControllers?.first,
       let current = coordinator.date(of: visible), !Calendar.current.isDate(current, inSameDayAs: day) else { return }
@@ -36,6 +48,7 @@ struct PhoneCalendarDayPager<Content: View>: UIViewControllerRepresentable {
     var parent: PhoneCalendarDayPager
     var pages: [Date: UIHostingController<PhoneCalendarAccentHost<Content>>] = [:]
     var transitioning = false
+    var wasTaskDragging = false
     private let calendar = Calendar.current
     init(_ parent: PhoneCalendarDayPager) { self.parent = parent }
     func page(_ date: Date) -> UIHostingController<PhoneCalendarAccentHost<Content>> {

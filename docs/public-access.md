@@ -1,10 +1,10 @@
 # Публичный доступ TrackIt
 
-API: `https://78.17.64.41`, без SSH-туннеля. На Mac и iPhone использовать одинаковый адрес и серверный аккаунт.
+API: `https://api.trackit.day`, без SSH-туннеля. Прежний `https://78.17.64.41` временно остаётся рабочим. На Mac и iPhone использовать одинаковый адрес и серверный аккаунт.
 
 - Nginx в отдельном Compose-проекте `~/trackit/edge`, контейнер `track-it-proxy`; backend и PostgreSQL остаются на loopback. Порты SSH и Minecraft не меняются.
-- Исходники: `deploy/edge`. На сервер копируются конфиги/скрипты; `.env` содержит закреплённые digest образов и PUBLIC_HOST. `nginx.conf` генерируется из шаблона заменой `__PUBLIC_HOST__`.
-- Доверенный сертификат Let’s Encrypt для IP: certbot 5.10, профиль shortlived, cert-name trackit, webroot `/var/www/certbot`. Каталоги certificates, webroot, certbot-work, certbot-logs остаются на сервере и в Git не попадают.
+- Исходники: `deploy/edge`. На сервер копируются конфиги/скрипты; `.env` содержит закреплённые digest образов и PUBLIC_HOST=api.trackit.day и LEGACY_HOST=78.17.64.41. `nginx.conf` генерируется из шаблона заменой `__PUBLIC_HOST__` и `__LEGACY_HOST__`.
+- Доверенный сертификат Let’s Encrypt для api.trackit.day и IP: certbot 5.10, профиль shortlived, cert-name trackit, webroot `/var/www/certbot`. DNS: A api.trackit.day → 78.17.64.41; корневой trackit.day обслуживает отдельный лендинг (см. landing-deployment.md). Каталоги certificates, webroot, certbot-work, certbot-logs остаются на сервере и в Git не попадают.
 - Сертификат живёт около 6 дней. `renew.sh` проверяет продление каждые 6 часов и перезагружает конфигурацию Nginx без остановки сервиса. Проверка: certbot renew --dry-run в тех же томах; в журналах — тег trackit-certificates.
 - Ограничения: 10 запросов/сек с IP с burst 60; суммарно 100/сек с burst 120; 20 одновременных запросов с IP, 100 всего; тело до 1 MiB, таймауты 10–20 секунд.
 - Вход/регистрация: 20 запросов/мин с IP с burst 5 и 60/мин суммарно с burst 10.

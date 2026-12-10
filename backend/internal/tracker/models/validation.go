@@ -32,15 +32,23 @@ func ValidateTask(task Task) error {
 	if task.ReminderMinutesBefore < 0 || task.ReminderMinutesBefore > 10080 {
 		return apperr.ErrValidation()
 	}
-	if mode == ReminderModeAlarm && task.PlannedAt == nil && task.DeadlineAt == nil {
+	if mode == ReminderModeAlarm && task.PlannedAt == nil && (task.PlannedDate != nil || task.DeadlineAt == nil) {
 		return apperr.ErrValidation()
 	}
-	if mode != ReminderModeNone && task.DeadlineAt == nil && task.DeadlineDate == nil && task.PlannedAt == nil {
+	if mode != ReminderModeNone && task.DeadlineAt == nil && task.DeadlineDate == nil && task.PlannedAt == nil && task.PlannedDate == nil {
 		return apperr.ErrValidation()
 	}
 
 	if err := ValidateName(task.Title); err != nil {
 		return err
+	}
+	if task.PlannedDate != nil && task.PlannedAt != nil {
+		return apperr.ErrValidation()
+	}
+	if task.PlannedDate != nil {
+		if _, err := time.Parse(time.DateOnly, *task.PlannedDate); err != nil {
+			return apperr.ErrValidation()
+		}
 	}
 	if task.DeadlineDate != nil && task.DeadlineAt != nil {
 		return apperr.ErrValidation()

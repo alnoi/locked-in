@@ -62,7 +62,9 @@ struct WidgetTaskRow: View {
           }
         }.frame(maxWidth: .infinity, alignment: .leading)
       }
-      if let date = task.plannedAt ?? task.deadlineAt {
+      if task.plannedDate != nil {
+        Text("Весь день").font(.system(size: 10, weight: .medium)).foregroundStyle(color)
+      } else if let date = task.plannedAt ?? task.deadlineAt {
         Text(date, style: .time).font(.system(size: 10, weight: .medium)).monospacedDigit()
           .foregroundStyle(WidgetAgenda.isOverdue(task, now: entry.date) ? Color.red : color)
       } else if WidgetAgenda.isOverdue(task, now: entry.date) {

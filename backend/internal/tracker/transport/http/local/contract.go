@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"time"
 
 	identity "github.com/alnoi/locked-in/backend/internal/identity/models"
 	"github.com/alnoi/locked-in/backend/internal/tracker/models"
@@ -9,6 +10,14 @@ import (
 )
 
 type trackerUseCase interface {
+	GetCalendarBlocks(context.Context, identity.Actor) (models.GetCalendarBlocksOut, error)
+	CreateCalendarBlock(context.Context, identity.Actor, models.CreateCalendarBlockIn) (models.CalendarBlock, error)
+	UpdateCalendarBlock(context.Context, identity.Actor, models.UpdateCalendarBlockIn) (models.CalendarBlock, error)
+	DeleteCalendarBlock(context.Context, identity.Actor, uuid.UUID) error
+	RestoreCalendarBlock(context.Context, identity.Actor, uuid.UUID) (models.CalendarBlock, error)
+	SetCalendarBlockException(context.Context, identity.Actor, models.CalendarBlockExceptionInput) (models.CalendarBlock, error)
+	DeleteCalendarBlockException(context.Context, identity.Actor, models.CalendarBlockExceptionFilters) (models.CalendarBlock, error)
+	RecurrenceAction(context.Context, identity.Actor, uuid.UUID, string, *time.Time) (models.Task, error)
 	GetCommentImage(context.Context, identity.Actor, models.GetCommentImageIn) (models.CommentImageData, error)
 	GetTaskOrder(context.Context, identity.Actor) (models.TaskOrder, error)
 	SetTaskOrder(context.Context, identity.Actor, *models.SetTaskOrderIn) (models.TaskOrder, error)

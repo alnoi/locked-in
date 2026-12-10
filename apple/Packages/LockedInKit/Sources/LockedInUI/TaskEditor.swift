@@ -7,6 +7,10 @@ struct TaskEditor: View {
   let presentation: TaskPresentation
   private let close: (() -> Void)?
   private let saveOnOutside: Bool
+  private let inheritedTagsOverride: [UUID]?
+  private let projectDeadlineOverride: TaskInput?
+  private let originalRecurrence: TaskRecurrence?
+  private let draftSave: ((TaskInput) throws -> Void)?
   @Environment(\.dismiss) private var presentationDismiss
   @Environment(\.openURL) private var openURL
   @State private var reminderMode: ReminderMode
@@ -18,6 +22,9 @@ struct TaskEditor: View {
   @State private var urlDraft = ""
   @State private var urlFocusRequest = 0
   @State private var noteSaving = false
+  @State private var attachmentSaving = false
+  @State private var attachmentDirty = false
+  @State private var attachmentBaseline: Set<UUID> = []
   @State private var savedInput: TaskInput
   @State private var input: TaskInput
   @State private var hasDeadline: Bool
@@ -25,34 +32,56 @@ struct TaskEditor: View {
   @State private var showDeadlineTime = false
   @State private var deadline: Date
   @State private var hasPlan: Bool
+  @State private var hasPlanTime: Bool
+  @State private var showPlanningTime = false
   @State private var planned: Date
   @State private var hasDuration: Bool
   @State private var duration: Int
   @State private var errorMessage: String?
   @State private var confirmDelete = false
+  @State private var recurrenceRule: RecurrenceRule?
+  @State private var recurrenceScope: String?
+  @State private var recurrenceEditID = UUID()
+  @State private var showRecurrenceScope = false
+  @State private var recurrenceSaveOnlyIfChanged = false
   @State private var saving = false
   @State private var comment = ""
+  @State private var commentImages: [NoteImage] = []
   @State private var editingCommentID: UUID?
-  @State private var child: TaskPresentation?
   @FocusState private var titleFocused: Bool
-  init(model: AppModel, presentation: TaskPresentation, saveOnOutside: Bool = false, close: (() -> Void)? = nil) {
+  init(model: AppModel, presentation: TaskPresentation, saveOnOutside: Bool = false, close: (() -> Void)? = nil, draftSave: ((TaskInput) throws -> Void)? = nil, inheritedTagIDs: [UUID]? = nil, projectDeadline: TaskInput? = nil) {
+    originalRecurrence = presentation.taskID.flatMap { id in model.snapshot.tasks.first { $0.id == id }?.recurrence }
+    _recurrenceRule = State(initialValue: presentation.taskID.flatMap { id in model.snapshot.tasks.first { $0.id == id }?.recurrence?.rule })
     self.model = model
     self.presentation = presentation
     self.close = close
     self.saveOnOutside = saveOnOutside
-    _reminderMode = State(initialValue: presentation.input.reminderMode ?? .none)
+    self.draftSave = draftSave
+    self.inheritedTagsOverride = inheritedTagIDs
+    self.projectDeadlineOverride = projectDeadline
     _reminderMinutesBefore = State(initialValue: presentation.input.reminderMinutesBefore ?? 0)
-    _input = State(initialValue: presentation.input)
-    _savedInput = State(initialValue: presentation.input)
+    var initial = TaskTagInheritance.resolving(presentation.input, id: presentation.taskID, in: model.snapshot)
+    if let inheritedTagIDs {
+      initial = TaskTagInheritance.applying(initial, own: initial.ownTagIDs ?? [], inherited: inheritedTagIDs)
+    }
+    if let projectDeadline {
+      initial = TaskDeadlineInheritance.constraining(initial, to: projectDeadline, timeZone: model.snapshot.user.timeZone)
+    } else {
+      initial = TaskDeadlineInheritance.resolving(initial, in: model.snapshot)
+    }
+    _reminderMode = State(initialValue: initial.reminderMode ?? .none)
+    _input = State(initialValue: initial)
+    _savedInput = State(initialValue: initial)
     _links = State(initialValue: TaskLinks(stored: presentation.input.description))
     _hasDeadline = State(
-      initialValue: presentation.input.deadlineAt != nil || presentation.input.deadlineDate != nil)
-    _hasDeadlineTime = State(initialValue: presentation.input.deadlineAt != nil)
+      initialValue: initial.deadlineAt != nil || initial.deadlineDate != nil)
+    _hasDeadlineTime = State(initialValue: initial.deadlineAt != nil)
     _deadline = State(
-      initialValue: presentation.input.deadlineAt ?? presentation.input.deadlineDate.flatMap(
+      initialValue: initial.deadlineAt ?? initial.deadlineDate.flatMap(
         DateOnly.parse) ?? .now)
-    _hasPlan = State(initialValue: presentation.input.plannedAt != nil)
-    _planned = State(initialValue: presentation.input.plannedAt ?? .now)
+    _hasPlan = State(initialValue: presentation.input.hasPlanning)
+    _hasPlanTime = State(initialValue: presentation.input.plannedAt != nil)
+    _planned = State(initialValue: presentation.input.plannedAt ?? presentation.input.plannedDate.flatMap(DateOnly.parse) ?? .now)
     _hasDuration = State(initialValue: presentation.input.durationMinutes != nil)
     _duration = State(initialValue: presentation.input.durationMinutes ?? 60)
   }
@@ -90,12 +119,9 @@ struct TaskEditor: View {
                     isOn: Binding(
                       get: { input.tagIDs.contains(tag.id) },
                       set: { selected in
-                        if selected {
-                          input.tagIDs.append(tag.id)
-                        } else {
-                          input.tagIDs.removeAll { $0 == tag.id }
-                        }
-                      }))
+                        input = TaskTagInheritance.setting(tag.id, selected: selected, input: input, inherited: inheritedTags)
+                      })).disabled(inheritedTags.contains(tag.id))
+                    .help(inheritedTags.contains(tag.id) ? "Тег проекта" : tag.name)
                 }
               } label: {
                 Text(input.tagIDs.isEmpty ? "Выбрать" : "Выбрано: \(input.tagIDs.count)")
@@ -111,14 +137,15 @@ struct TaskEditor: View {
               .font(.caption).foregroundStyle(Color.accent).padding(.horizontal, 14).padding(
                 .bottom, 12)
             }
-            if !hasChildren {
+            if draftSave == nil && !hasChildren && input.isProject != true {
               groupDivider
               inspectorRow("Проект", symbol: "square.stack") {
                 Picker("Проект", selection: $input.parentID) {
                   Text("Без проекта").tag(UUID?.none)
                   ForEach(
-                    model.snapshot.tasks.filter {
-                      $0.parentID == nil && $0.id != presentation.taskID
+                    model.snapshot.tasks.filter { candidate in
+                      candidate.parentID == nil && candidate.id != presentation.taskID
+                        && (candidate.isProject == true || model.snapshot.tasks.contains { $0.parentID == candidate.id })
                     }
                   ) { Text($0.title).tag(Optional($0.id)) }
                 }.labelsHidden().frame(maxWidth: 175, alignment: .trailing)
@@ -148,11 +175,18 @@ struct TaskEditor: View {
               Toggle("Дедлайн", isOn: $hasDeadline).labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
             if hasDeadline { deadlineFields.padding(.horizontal, 14).padding(.bottom, 10) }
+            projectDeadlineHint
             groupDivider
             inspectorRow("Напоминание", symbol: reminderMode.symbol) { reminderControls }
             reminderFeedback.padding(.horizontal, 14)
           }
-          if let taskID = presentation.taskID { subtasks(taskID) }
+          if draftSave == nil && input.isProject != true {
+            inspectorSection("Повторение") {
+              RecurrenceFields(rule: $recurrenceRule, startDate: recurrenceStartDate,
+                timeZone: model.snapshot.user.timeZone)
+                .disabled(presentation.taskID.flatMap { id in model.snapshot.tasks.first { $0.id == id }?.completed } == true)
+            }
+          }
           inspectorSection("Ссылки") {
             TaskLinksField(links: $links, draft: $urlDraft, focusRequest: urlFocusRequest, onSave: persistLinks, onSubmit: { Task { await save() } })
           }.id("task-links")
@@ -175,7 +209,7 @@ struct TaskEditor: View {
         Button(isCreating ? "Создать" : "Сохранить") { Task { await save() } }
           .buttonStyle(.borderedProminent).controlSize(.small)
           .disabled(
-            !model.canEdit || requestingPermission || saving
+            !model.canEdit || requestingPermission || saving || noteSaving || attachmentSaving || deadlineExceedsProject
               || input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
           )
           .keyboardShortcut(.return, modifiers: .command)
@@ -184,7 +218,14 @@ struct TaskEditor: View {
     .modifier(TaskInspectorGlass())
     .onChange(of: model.undoRevision) { _, _ in reloadAfterUndo() }
     .onChange(of: hasDeadline) { _, enabled in if !enabled { hasDeadlineTime = false } }
+    .onChange(of: hasPlan) { _, enabled in if !enabled && hasPlanTime { removePlanningTime() } }
+    .onChange(of: recurrenceStartDate) { _, date in if date == nil { recurrenceRule = nil; if !hasDeadline { reminderMode = .none } } }
+    .onChange(of: hasPreciseReminderTime) { _, precise in if !precise && reminderMode == .alarm { reminderMode = .notification } }
     .confirmationDialog("Удалить задачу?", isPresented: $confirmDelete, titleVisibility: .visible) {
+      if originalRecurrence != nil {
+        Button("Только это повторение", role: .destructive) { Task { await deleteOccurrence(future: false) } }
+        Button("Это и следующие", role: .destructive) { Task { await deleteOccurrence(future: true) } }
+      } else {
       Button("Удалить", role: .destructive) {
         guard let id = presentation.taskID else { return }
         Task {
@@ -194,34 +235,44 @@ struct TaskEditor: View {
           } catch { errorMessage = UserFacingErrors.message(error) }
         }
       }
+      }
     }
-    .sheet(item: $child) { TaskEditor(model: model, presentation: $0) }
+    .confirmationDialog("Изменить повторяющуюся задачу", isPresented: $showRecurrenceScope, titleVisibility: .visible) {
+      if recurrenceRule == originalRecurrence?.rule {
+        Button("Только это повторение") { recurrenceScope = "occurrence"; Task { await save(onlyIfChanged: recurrenceSaveOnlyIfChanged) } }
+      }
+      Button("Это и следующие") { recurrenceScope = "future"; Task { await save(onlyIfChanged: recurrenceSaveOnlyIfChanged) } }
+      Button("Отмена", role: .cancel) {}
+    }
     .onAppear { titleFocused = isCreating }
+    .onChange(of: inheritedTags) { _, tags in
+      input = TaskTagInheritance.applying(input, own: input.ownTagIDs ?? [], inherited: tags)
+    }
     #if os(macOS)
       .background { MacTaskBackgroundScrollLock().allowsHitTesting(false) }
       .frame(width: 380, height: 620)
     #else
       .presentationDetents([.large]).presentationDragIndicator(.visible)
       .background {
-        TaskSwipeDismiss(enabled: !saving && !noteSaving && !requestingPermission && !confirmDelete && child == nil,
+        TaskSwipeDismiss(enabled: !saving && !noteSaving && !attachmentSaving && !requestingPermission && !confirmDelete && !showRecurrenceScope,
           attempt: finishOutside).allowsHitTesting(false)
       }
     #endif
     .background {
-      AppShortcutHandler(priority: 100, enabled: child == nil && !confirmDelete && !requestingPermission && !saving && !noteSaving,
+      AppShortcutHandler(priority: 100, enabled: !confirmDelete && !showRecurrenceScope && !requestingPermission && !saving && !noteSaving && !attachmentSaving,
         focusOnAppear: !isCreating, submitDatePickerOnReturn: true, submitOnReturn: true, handle: handleShortcut).allowsHitTesting(false)
     }
-    .dismissOnOutsideClick(enabled: close == nil && !saving && !noteSaving && !requestingPermission && !confirmDelete && child == nil,
+    .dismissOnOutsideClick(enabled: close == nil && !saving && !noteSaving && !attachmentSaving && !requestingPermission && !confirmDelete && !showRecurrenceScope,
       perform: finishOutside)
-    .interactiveDismissDisabled(saving || noteSaving || requestingPermission)
+    .interactiveDismissDisabled(saving || noteSaving || attachmentSaving || requestingPermission || showRecurrenceScope)
   }
   private func finishOutside() {
-    guard !saving, !requestingPermission, !confirmDelete, child == nil else { return }
+    guard !saving, !noteSaving, !attachmentSaving, !NoteAttachmentInteraction.isActive, !requestingPermission, !confirmDelete else { return }
     if isCreating { finishCreation() }
     else { Task { await save(onlyIfChanged: true) } }
   }
   private func finishCreation() {
-    guard isCreating, !saving, !requestingPermission, child == nil else { return }
+    guard isCreating, !saving, !requestingPermission else { return }
     if input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       dismissEditor()
     } else {
@@ -231,7 +282,7 @@ struct TaskEditor: View {
   private func dismissEditor() {
     if let close { close() } else { presentationDismiss() }
   }
-  private var isCreating: Bool { presentation.taskID == nil }
+  private var isCreating: Bool { presentation.taskID == nil && draftSave == nil }
   private var groupDivider: some View {
     Divider().padding(.leading, 46).padding(.trailing, 14).opacity(0.6)
   }
@@ -276,10 +327,10 @@ struct TaskEditor: View {
         reminderHint = nil
         let next = reminderMode.next
         if next != .none && !hasPlan && !hasDeadline {
-          reminderHint = "Сначала выбери дату дедлайна или время в календаре."
+          reminderHint = "Сначала выбери дату планирования или дедлайна."
           return
         }
-        if next == .alarm && (!hasPlan && !(hasDeadline && hasDeadlineTime)) {
+        if next == .alarm && !hasPreciseReminderTime {
           reminderMode = .none
           reminderHint = "Будильник требует точного времени. Сейчас напоминание выключено."
           return
@@ -322,7 +373,7 @@ struct TaskEditor: View {
   }
   private var deadlineFields: some View {
     HStack(spacing: 8) {
-      DatePicker("Дата дедлайна", selection: $deadline, displayedComponents: [.date])
+      DeadlineDatePicker("Дата дедлайна", selection: $deadline, latest: deadlineUpperBound, displayedComponents: [.date])
         .datePickerStyle(.compact).labelsHidden().fixedSize()
       Spacer(minLength: 0)
       #if os(iOS)
@@ -334,7 +385,9 @@ struct TaskEditor: View {
           .font(.caption)
       }.popover(isPresented: $showDeadlineTime) {
         VStack(spacing: 12) {
-          timePicker("Время дедлайна", selection: $deadline)
+          DeadlineDatePicker("Время дедлайна", selection: $deadline, latest: deadlineUpperBound, displayedComponents: [.hourAndMinute])
+            .datePickerStyle(.wheel).labelsHidden().frame(height: 150).clipped()
+            .accessibilityLabel("Время дедлайна")
           HStack {
             Button("Без времени") { hasDeadlineTime = false; showDeadlineTime = false }
             Spacer()
@@ -344,7 +397,7 @@ struct TaskEditor: View {
       }
       #else
       if hasDeadlineTime {
-        DatePicker("Время дедлайна", selection: $deadline, displayedComponents: [.hourAndMinute])
+        DeadlineDatePicker("Время дедлайна", selection: $deadline, latest: deadlineUpperBound, displayedComponents: [.hourAndMinute])
           .datePickerStyle(.compact).labelsHidden().fixedSize()
         Button { hasDeadlineTime = false } label: {
           Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
@@ -357,19 +410,101 @@ struct TaskEditor: View {
     }
   }
   private var planningFields: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      DatePicker("Дата", selection: $planned, displayedComponents: [.date])
-      timePicker("Начало", selection: $planned)
+    HStack(spacing: 8) {
+      DatePicker("Дата планирования", selection: $planned, displayedComponents: [.date])
+        .datePickerStyle(.compact).labelsHidden().fixedSize()
+      Spacer(minLength: 0)
+      #if os(iOS)
+      Button {
+        addPlanningTime()
+        showPlanningTime = true
+      } label: {
+        Text(hasPlanTime ? planned.formatted(date: .omitted, time: .shortened) : "Добавить время")
+          .font(.caption)
+      }.popover(isPresented: $showPlanningTime) {
+        VStack(spacing: 12) {
+          DatePicker("Время планирования", selection: $planned, displayedComponents: [.hourAndMinute])
+            .datePickerStyle(.wheel).labelsHidden().frame(height: 150).clipped()
+            .accessibilityLabel("Время планирования")
+          HStack {
+            Button("Без времени") { removePlanningTime(); showPlanningTime = false }
+            Spacer()
+            Button("Готово") { showPlanningTime = false }
+          }
+        }.padding().frame(width: 280).presentationCompactAdaptation(.popover)
+      }
+      #else
+      if hasPlanTime {
+        DatePicker("Время планирования", selection: $planned, displayedComponents: [.hourAndMinute])
+          .datePickerStyle(.compact).labelsHidden().fixedSize()
+        Button { removePlanningTime() } label: {
+          Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+        }.buttonStyle(.plain).help("Убрать время планирования").accessibilityLabel("Убрать время планирования")
+      } else {
+        Button("Добавить время") { addPlanningTime() }.buttonStyle(.plain)
+          .font(.caption).foregroundStyle(Color.accent)
+      }
+      #endif
     }
   }
-  @ViewBuilder private func timePicker(_ title: String, selection: Binding<Date>) -> some View {
-    #if os(iOS)
-      DatePicker(title, selection: selection, displayedComponents: [.hourAndMinute])
-        .datePickerStyle(.wheel).labelsHidden().frame(height: 150).clipped()
-        .accessibilityLabel(title)
-    #else
-      DatePicker(title, selection: selection, displayedComponents: [.hourAndMinute])
-    #endif
+  private func addPlanningTime() {
+    if !hasPlanTime && !hasDuration {
+      duration = 60
+      hasDuration = true
+    }
+    hasPlanTime = true
+  }
+  private func removePlanningTime() {
+    hasPlanTime = false
+    hasDuration = false
+  }
+  private var hasPreciseReminderTime: Bool { hasPlan ? hasPlanTime : hasDeadline && hasDeadlineTime }
+  private var recurrenceStartDate: String? {
+    let rule = RecurrenceRule(startDate: "", timeZone: model.snapshot.user.timeZone)
+    if hasPlan { return hasPlanTime ? rule.day(planned) : DateOnly.string(planned) }
+    return nil
+  }
+  private var deadlineProject: TaskInput? {
+    projectDeadlineOverride ?? input.parentID.flatMap { id in
+      model.snapshot.tasks.first { $0.id == id }.map(TaskInput.init)
+    }
+  }
+  private var deadlineUpperBound: Date {
+    deadlineProject.flatMap {
+      TaskDeadlineInheritance.latestAllowedInstant(for: $0, timeZone: model.snapshot.user.timeZone)
+    } ?? .distantFuture
+  }
+  private var deadlineExceedsProject: Bool {
+    guard hasDeadline, let project = deadlineProject else { return false }
+    let proposed = TaskInput(deadlineDate: hasDeadlineTime ? nil : DateOnly.string(deadline),
+      deadlineAt: hasDeadlineTime ? deadline : nil)
+    let constrained = TaskDeadlineInheritance.constraining(proposed, to: project, timeZone: model.snapshot.user.timeZone)
+    return proposed.deadlineDate != constrained.deadlineDate || proposed.deadlineAt != constrained.deadlineAt
+  }
+  private var deadlineLimitMessage: String {
+    if !hasDeadlineTime && deadlineProject?.deadlineAt != nil {
+      return "Укажи время или выбери более ранний день: дедлайн задачи не может быть позже дедлайна проекта."
+    }
+    return "Дедлайн задачи не может быть позже дедлайна проекта."
+  }
+  @ViewBuilder private var projectDeadlineHint: some View {
+    if let project = deadlineProject, project.deadlineDate != nil || project.deadlineAt != nil {
+      VStack(alignment: .leading, spacing: 5) {
+        Label {
+          Text("Не позже ") + Text(project.deadlineAt.map { $0.formatted(date: .abbreviated, time: .shortened) }
+            ?? project.deadlineDate.flatMap(DateOnly.parse)?.formatted(date: .abbreviated, time: .omitted) ?? "")
+            + Text(" — дедлайн проекта")
+        } icon: { Image(systemName: "lock") }
+        if deadlineExceedsProject { Text(deadlineLimitMessage) }
+        else if !hasDeadline { Text("Без своего дедлайна задача получит срок проекта.") }
+      }
+      .font(.caption)
+      .foregroundStyle(deadlineExceedsProject ? Color.red : Color.secondary)
+      .padding(.horizontal, 14).padding(.bottom, 10)
+    }
+  }
+  private var inheritedTags: [UUID] {
+    inheritedTagsOverride ?? input.parentID.flatMap { id in model.snapshot.tasks.first { $0.id == id }?.tagIDs } ?? []
   }
   private var hasChildren: Bool {
     presentation.taskID.map { id in model.snapshot.tasks.contains { $0.parentID == id } } ?? false
@@ -384,16 +519,38 @@ struct TaskEditor: View {
     savedInput.description = value.description
   }
   private func taskValue() throws -> TaskInput {
+    if deadlineExceedsProject { throw TrackerError.validation(deadlineLimitMessage) }
     var value = input
     value.title = value.title.trimmingCharacters(in: .whitespacesAndNewlines)
-    value.plannedAt = hasPlan ? planned : nil
+    value.plannedAt = hasPlan && hasPlanTime ? planned : nil
+    value.plannedDate = hasPlan && !hasPlanTime ? DateOnly.string(planned) : nil
     value.durationMinutes = hasDuration ? duration : nil
     value.deadlineDate = hasDeadline && !hasDeadlineTime ? DateOnly.string(deadline) : nil
     value.deadlineAt = hasDeadline && hasDeadlineTime ? deadline : nil
     value.reminderMode = reminderMode
     value.reminderMinutesBefore = reminderMinutesBefore
     value.description = try links.stored(adding: urlDraft)
-    return value
+    value.recurrence = nil; value.clearRecurrence = nil; value.recurrenceScope = recurrenceScope
+    if let rule = recurrenceRule {
+      if rule != originalRecurrence?.rule || recurrenceScope == "future" {
+        var configured = rule
+        if originalRecurrence != nil { configured.id = recurrenceEditID }
+        if rule == originalRecurrence?.rule, let originalRecurrence {
+          configured.startDate = recurrenceStartDate ?? originalRecurrence.date
+          if let count = configured.count { configured.count = max(1, count - originalRecurrence.index) }
+        }
+        configured.startDate = recurrenceStartDate ?? configured.startDate
+        value.recurrence = configured.normalized
+      }
+    } else if originalRecurrence != nil {
+      value.clearRecurrence = true
+      value.recurrenceScope = nil
+    }
+
+    if let parent = projectDeadlineOverride {
+      return TaskDeadlineInheritance.constraining(value, to: parent, timeZone: model.snapshot.user.timeZone)
+    }
+    return TaskDeadlineInheritance.resolving(value, in: model.snapshot)
   }
   private func persistTask(onlyIfChanged: Bool) async throws {
     let value = try taskValue()
@@ -410,12 +567,17 @@ struct TaskEditor: View {
         }
         if previous == nil || previous?.reminderMode != reminderMode
           || previous?.reminderMinutesBefore != reminderMinutesBefore
-          || previous?.plannedAt != value.plannedAt || previous?.deadlineAt != value.deadlineAt
+          || previous?.plannedAt != value.plannedAt || previous?.plannedDate != value.plannedDate || previous?.deadlineAt != value.deadlineAt
           || previous?.deadlineDate != value.deadlineDate
         {
           throw TrackerError.validation(
             "Время напоминания уже прошло. Выбери будущее время или отключи напоминание.")
         }
+      }
+      if let draftSave {
+        try draftSave(value)
+        savedInput = value
+        return
       }
       var permissionWarning: String?
       do { try await model.alertScheduler.prepare(reminderMode) } catch {
@@ -426,15 +588,32 @@ struct TaskEditor: View {
       if let permissionWarning { model.reminderWarning = permissionWarning }
     }
     if let id = presentation.taskID,
-      !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      try await model.mutate(.comment(editingCommentID, taskID: id,
-        text: comment.trimmingCharacters(in: .whitespacesAndNewlines)))
+      (!comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !commentImages.isEmpty) {
+      try await writeDraftAttachments(id)
       comment = ""
+      commentImages = []
       editingCommentID = nil
     }
   }
+  private func deleteOccurrence(future: Bool) async {
+    guard let id = presentation.taskID else { return }
+    do {
+      if future { try await model.mutate(.recurrenceAction(id, "deleteFuture")) }
+      else { try await model.mutate(.deleteTask(id)) }
+      dismissEditor()
+    } catch { errorMessage = UserFacingErrors.message(error) }
+  }
   private func save(onlyIfChanged: Bool = false) async {
-    guard !saving else { return }
+    guard !saving, !noteSaving, !attachmentSaving else { return }
+    if originalRecurrence != nil, recurrenceRule != nil, recurrenceScope == nil,
+      presentation.taskID.flatMap({ id in model.snapshot.tasks.first { $0.id == id }?.completed }) != true {
+      do {
+        if try TaskEditorChanges.hasChanges(taskValue(), from: savedInput) {
+          recurrenceSaveOnlyIfChanged = onlyIfChanged; showRecurrenceScope = true; return
+        }
+      } catch { errorMessage = UserFacingErrors.message(error); return }
+    }
+
     saving = true
     defer { saving = false }
     do {
@@ -456,8 +635,9 @@ struct TaskEditor: View {
     hasDeadline = value.deadlineAt != nil || value.deadlineDate != nil
     hasDeadlineTime = value.deadlineAt != nil
     deadline = value.deadlineAt ?? value.deadlineDate.flatMap(DateOnly.parse) ?? .now
-    hasPlan = value.plannedAt != nil
-    planned = value.plannedAt ?? .now
+    hasPlan = value.hasPlanning
+    hasPlanTime = value.plannedAt != nil
+    planned = value.plannedAt ?? value.plannedDate.flatMap(DateOnly.parse) ?? .now
     hasDuration = value.durationMinutes != nil
     duration = value.durationMinutes ?? 60
     reminderMode = value.reminderMode ?? .none
@@ -480,6 +660,7 @@ struct TaskEditor: View {
       if presentation.taskID == nil {
         hasPlan = false
         input.plannedAt = nil
+          input.plannedDate = nil
       } else { Task { await taskAction(shortcut) } }
     case .complete, .delete, .project, .togglePlan:
       if presentation.taskID != nil { Task { await taskAction(shortcut) } }
@@ -488,7 +669,7 @@ struct TaskEditor: View {
     return true
   }
   private func forwardShortcut(_ shortcut: AppShortcut) async {
-    guard !saving else { return }
+    guard !saving, !noteSaving, !attachmentSaving else { return }
     saving = true
     defer { saving = false }
     do {
@@ -512,17 +693,20 @@ struct TaskEditor: View {
         }
         dismissEditor()
       case .delete:
-        try await model.deleteProjectAndWait(id)
-        dismissEditor()
+        if originalRecurrence != nil { confirmDelete = true }
+        else { try await model.deleteProjectAndWait(id); dismissEditor() }
       case .unplan, .togglePlan:
         guard let task = model.snapshot.tasks.first(where: { $0.id == id }) else { throw TrackerError.notFound }
         if action == .unplan || hasPlan {
-          if task.plannedAt != nil {
+          if task.hasPlanning {
             try await model.mutate(.task(id, CalendarTaskNavigation.unschedule(task)))
           }
           hasPlan = false
           input.plannedAt = nil
+          input.plannedDate = nil
           savedInput.plannedAt = nil
+          savedInput.plannedDate = nil
+          if task.plannedAt != nil { hasDuration = false; savedInput.durationMinutes = nil }
           if action == .togglePlan && saveOnOutside { dismissEditor() }
         } else {
           let date = Date.now
@@ -548,48 +732,65 @@ struct TaskEditor: View {
           savedInput.isProject = false
         } else {
           input.isProject = true
+          input.listID = nil
+          hasPlan = false
+          hasDuration = false
+          reminderMode = .none
+          reminderMinutesBefore = 0
           try await persistTask(onlyIfChanged: true)
+          dismissEditor()
         }
       default: break
       }
     } catch { errorMessage = UserFacingErrors.message(error) }
   }
+  private func writeDraftAttachments(_ taskID: UUID) async throws {
+    try await NoteAttachmentWriter.save(model: model, taskID: taskID, commentID: editingCommentID,
+      text: comment, images: commentImages) { saved in
+      editingCommentID = saved?.id
+      let metadata = Dictionary(uniqueKeysWithValues: (saved?.images ?? []).map { ($0.id, $0) })
+      commentImages = commentImages.map { metadata[$0.id] ?? $0 }
+    }
+  }
+  private func saveAttachmentsImmediately() {
+    guard presentation.taskID != nil else { return }
+    attachmentDirty = true
+    guard !attachmentSaving else { return }
+    attachmentBaseline = Set(model.snapshot.comments.map(\.id))
+    attachmentSaving = true
+    let interaction = NoteAttachmentInteraction(); interaction.begin()
+    Task {
+      defer { attachmentSaving = false; interaction.end() }
+      while attachmentDirty {
+        attachmentDirty = false
+        do { if let id = presentation.taskID { try await writeDraftAttachments(id) } }
+        catch { errorMessage = UserFacingErrors.message(error); break }
+      }
+    }
+  }
+  private func removeSavedAttachment(_ imageID: UUID, from note: CommentRecord) {
+    guard !attachmentSaving, !noteSaving else { return }
+    let interaction = NoteAttachmentInteraction(); interaction.begin()
+    noteSaving = true
+    Task {
+      defer { noteSaving = false; interaction.end() }
+      do {
+        try await NoteAttachmentWriter.save(model: model, taskID: note.taskID, commentID: note.id,
+          text: note.text, images: note.images.filter { $0.id != imageID }, saved: { _ in })
+      } catch { errorMessage = UserFacingErrors.message(error) }
+    }
+  }
   private func saveNote(_ id: UUID) async {
     let text = comment.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !noteSaving, !text.isEmpty, model.canEditCollections else { return }
+    guard !noteSaving, !attachmentSaving, (!text.isEmpty || !commentImages.isEmpty), model.canEditCollections else { return }
     noteSaving = true
     defer { noteSaving = false }
     do {
-      try await model.mutate(.comment(editingCommentID, taskID: id, text: text))
+      try await writeDraftAttachments(id)
       comment = ""
+      commentImages = []
       editingCommentID = nil
     } catch { errorMessage = UserFacingErrors.message(error) }
-  }
-  @ViewBuilder private func subtasks(_ id: UUID) -> some View {
-    if input.parentID == nil {
-      inspectorSection("Шаги проекта") {
-        ForEach(model.snapshot.tasks.filter { $0.parentID == id }) { task in
-          HStack {
-            Button {
-              model.perform(.completed(task.id, !task.completed))
-            } label: {
-              Image(systemName: task.completed ? "checkmark.circle.fill" : "circle")
-            }.buttonStyle(.plain).disabled(!model.canEdit)
-            Button {
-              child = TaskPresentation(taskID: task.id, input: TaskInput(task))
-            } label: {
-              Text(task.title).strikethrough(task.completed).frame(
-                maxWidth: .infinity, alignment: .leading)
-            }.buttonStyle(.plain)
-          }.padding(12)
-        }
-        Button {
-          child = TaskPresentation(input: TaskInput(listID: input.listID, parentID: id))
-        } label: {
-          Label("Добавить шаг", systemImage: "plus")
-        }.buttonStyle(.plain).disabled(!model.canEdit).padding(12)
-      }
-    }
   }
   private func comments(_ id: UUID) -> some View {
     inspectorSection("Заметки") {
@@ -601,12 +802,19 @@ struct TaskEditor: View {
         }.padding(12)
       }
       ForEach(
-        model.snapshot.comments.filter { $0.taskID == id }.sorted { $0.createdAt < $1.createdAt }
+        model.snapshot.comments.filter { item in
+          item.taskID == id && item.id != editingCommentID
+            && !(attachmentSaving && editingCommentID == nil && !attachmentBaseline.contains(item.id))
+            && !item.images.contains { image in commentImages.contains { $0.id == image.id } }
+        }.sorted { $0.createdAt < $1.createdAt }
       ) { item in
         VStack(alignment: .leading, spacing: 8) {
           Text(WebLinks.attributed(item.text)).tint(Color.accent)
             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+          NoteImageGallery(model: model, images: item.images, commentID: item.id) { imageID in
+            removeSavedAttachment(imageID, from: item)
+          }
           HStack {
             Text(item.createdAt.formatted(.dateTime.day().month().hour().minute())).font(.caption)
               .foregroundStyle(.secondary)
@@ -614,41 +822,51 @@ struct TaskEditor: View {
             Button("Изменить") {
               editingCommentID = item.id
               comment = item.text
+              commentImages = item.images
             }.font(.caption).buttonStyle(.plain)
             Button("Удалить", role: .destructive) { model.perform(.deleteComment(item.id)) }.font(
               .caption
             ).buttonStyle(.plain)
-          }.disabled(!model.canEditCollections)
+          }.disabled(!model.canEditCollections || noteSaving || attachmentSaving)
         }.padding(12)
       }
-      TextField("Написать заметку…", text: $comment, axis: .vertical).lineLimit(1...5)
-        .textFieldStyle(.plain).fixedSize(horizontal: false, vertical: true)
-        .submitLabel(.done).onSubmit { Task { await save() } }.submitScope()
-        .padding(.horizontal, 12).padding(.vertical, 8)
-      if editingCommentID != nil || !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      VStack(alignment: .leading, spacing: 6) {
+        NoteTextInput(text: $comment, submit: { Task { await save() } }, pastedImage: { image in
+          do { commentImages = try NoteFileImport.appending(image, to: commentImages); saveAttachmentsImmediately() }
+          catch { errorMessage = UserFacingErrors.message(error) }
+        }, reportError: { errorMessage = $0 })
+        NoteImagesEditor(model: model, images: $commentImages, commentID: editingCommentID, saving: attachmentSaving, didChange: saveAttachmentsImmediately) {
+          errorMessage = $0
+        }
+      }.padding(.horizontal, 12).padding(.vertical, 8)
+      if editingCommentID != nil || (!comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !commentImages.isEmpty) {
       HStack {
         if editingCommentID != nil {
           Button("Отменить правку") {
             editingCommentID = nil
             comment = ""
-          }
+            commentImages = []
+          }.disabled(attachmentSaving)
         }
         Spacer()
         Button(editingCommentID == nil ? "Добавить заметку" : "Сохранить заметку") {
           Task { await saveNote(id) }
         }.disabled(
-          !model.canEditCollections || noteSaving || comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          !model.canEditCollections || noteSaving || attachmentSaving || (comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && commentImages.isEmpty))
       }.font(.caption).controlSize(.small).padding(.horizontal, 12).padding(.bottom, 8)
       }
     }
   }
 }
 
-private struct TaskInspectorGlass: ViewModifier {
+struct TaskInspectorGlass: ViewModifier {
+  @Environment(\.colorScheme) private var colorScheme
   @ViewBuilder func body(content: Content) -> some View {
     if #available(macOS 26.0, iOS 26.0, *) {
       #if os(macOS)
-      content.glassEffect(.regular.tint(Color.black.opacity(0.12)), in: RoundedRectangle(cornerRadius: 20))
+      content.glassEffect(
+        .regular.tint(colorScheme == .dark ? Color.black.opacity(0.12) : Color.black.opacity(0.04)),
+        in: RoundedRectangle(cornerRadius: 20))
       #else
       content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
       #endif
