@@ -12,3 +12,7 @@ func entitiesToModels(values []entity) []models.Session {
 	}
 	return result
 }
+
+func integrationTokenToModel(value integrationTokenEntity) models.IntegrationToken {
+	return models.IntegrationToken{UserID: value.UserID, CreatedAt: value.CreatedAt}
+}

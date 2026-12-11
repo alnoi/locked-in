@@ -26,6 +26,7 @@ type CreateTaskIn struct {
 	TagIDs                []uuid.UUID
 }
 type UpdateTaskIn struct {
+	ExpectedUpdatedAt     *time.Time
 	Recurrence            *RecurrenceRule
 	RecurrenceScope       string
 	ClearRecurrence       bool

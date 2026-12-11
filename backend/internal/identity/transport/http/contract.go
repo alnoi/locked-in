@@ -12,6 +12,9 @@ type authenticationUseCase interface {
 	Authenticate(context.Context, string) (models.AuthenticatedSession, error)
 }
 type profileUseCase interface {
+	GetIntegrationToken(context.Context, models.Actor) (models.IntegrationTokenStatus, error)
+	RotateIntegrationToken(context.Context, models.Actor) (models.IssuedIntegrationToken, error)
+	RevokeIntegrationToken(context.Context, models.Actor) error
 	GetMe(context.Context, models.Actor) (models.User, error)
 	UpdateProfile(context.Context, models.Actor, *models.UpdateProfileIn) (models.User, error)
 	Logout(context.Context, models.Actor) error

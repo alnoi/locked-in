@@ -202,3 +202,10 @@ func (u *AuthorizedUseCase) RestoreComment(ctx context.Context, actor identity.A
 	}
 	return u.core.RestoreComment(ctx, actor.Scope(), id)
 }
+
+func (u *AuthorizedUseCase) ApplyPlanning(ctx context.Context, actor identity.Actor, in models.ApplyPlanningIn) (models.PlanningResult, error) {
+	if err := actor.Require(); err != nil {
+		return models.PlanningResult{}, err
+	}
+	return u.core.ApplyPlanning(ctx, actor.Scope(), in)
+}
