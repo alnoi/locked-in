@@ -1,0 +1,1430 @@
+{
+  "ErrorOut": {
+    "type": "object",
+    "required": [
+      "code",
+      "message"
+    ],
+    "properties": {
+      "code": {
+        "type": "string",
+        "description": "Публичный код ошибки."
+      },
+      "message": {
+        "type": "string",
+        "description": "Безопасное сообщение об ошибке."
+      }
+    },
+    "additionalProperties": false
+  },
+  "UserOut": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "username": {
+        "type": "string"
+      },
+      "timeZone": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "avatarEmoji": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "username",
+      "timeZone",
+      "createdAt",
+      "avatarEmoji"
+    ],
+    "additionalProperties": false
+  },
+  "ListOut": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "boardID": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "required": [
+      "name",
+      "id",
+      "createdAt",
+      "updatedAt",
+      "boardID"
+    ],
+    "additionalProperties": false
+  },
+  "CreateListIn": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "boardID": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "additionalProperties": false
+  },
+  "UpdateListIn": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "boardID": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "additionalProperties": false
+  },
+  "GetListsOut": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/ListOut"
+        }
+      },
+      "total": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "items",
+      "total"
+    ],
+    "additionalProperties": false
+  },
+  "TagOut": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "color": {
+        "type": "string",
+        "description": "Цвет в формате #RRGGBB."
+      },
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "name",
+      "id",
+      "createdAt",
+      "updatedAt"
+    ],
+    "additionalProperties": false
+  },
+  "CreateTagIn": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "color": {
+        "type": "string",
+        "description": "Цвет в формате #RRGGBB."
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "additionalProperties": false
+  },
+  "UpdateTagIn": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "color": {
+        "type": "string",
+        "description": "Цвет в формате #RRGGBB."
+      },
+      "clearColor": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "GetTagsOut": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/TagOut"
+        }
+      },
+      "total": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "items",
+      "total"
+    ],
+    "additionalProperties": false
+  },
+  "TaskOut": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "listID": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "parentID": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "deadlineDate": {
+        "type": "string",
+        "description": "Дата YYYY-MM-DD без времени."
+      },
+      "deadlineAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "plannedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "durationMinutes": {
+        "type": "integer"
+      },
+      "tagIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Все теги задачи с учётом проекта."
+      },
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "completed": {
+        "type": "boolean"
+      },
+      "completedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "reminderMode": {
+        "type": "string",
+        "description": "Reminder mode: none, notification, alarm."
+      },
+      "reminderMinutesBefore": {
+        "type": "integer",
+        "description": "Minutes before the planned start (or deadline if no planned start), from 0 to 10080."
+      },
+      "isProject": {
+        "type": "boolean"
+      },
+      "ownTagIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Собственные теги задачи."
+      },
+      "recurrence": {
+        "$ref": "#/$defs/TaskRecurrence"
+      },
+      "plannedDate": {
+        "type": "string",
+        "description": "Calendar planning date without time, YYYY-MM-DD. Mutually exclusive with plannedAt."
+      }
+    },
+    "required": [
+      "title",
+      "id",
+      "createdAt",
+      "updatedAt",
+      "tagIDs",
+      "completed",
+      "reminderMode",
+      "reminderMinutesBefore",
+      "isProject",
+      "ownTagIDs"
+    ],
+    "additionalProperties": false
+  },
+  "CreateTaskIn": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "listID": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "parentID": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "deadlineDate": {
+        "type": "string",
+        "description": "Дата YYYY-MM-DD без времени."
+      },
+      "deadlineAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "plannedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "durationMinutes": {
+        "type": "integer"
+      },
+      "tagIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "reminderMode": {
+        "type": "string",
+        "description": "Reminder mode: none, notification, alarm."
+      },
+      "reminderMinutesBefore": {
+        "type": "integer",
+        "description": "Minutes before the planned start (or deadline if no planned start), from 0 to 10080."
+      },
+      "id": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Стабильный ID задачи для офлайн-синхронизации.",
+        "x-go-name": "ID"
+      },
+      "isProject": {
+        "type": "boolean"
+      },
+      "ownTagIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Собственные теги задачи."
+      },
+      "recurrence": {
+        "$ref": "#/$defs/RecurrenceRule"
+      },
+      "plannedDate": {
+        "type": "string",
+        "description": "Calendar planning date without time, YYYY-MM-DD. Mutually exclusive with plannedAt."
+      }
+    },
+    "required": [
+      "title"
+    ],
+    "additionalProperties": false
+  },
+  "UpdateTaskIn": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "listID": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "parentID": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "deadlineDate": {
+        "type": "string",
+        "description": "Дата YYYY-MM-DD без времени."
+      },
+      "deadlineAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "plannedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "durationMinutes": {
+        "type": "integer"
+      },
+      "tagIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "clearDescription": {
+        "type": "boolean"
+      },
+      "clearListID": {
+        "type": "boolean"
+      },
+      "clearParentID": {
+        "type": "boolean"
+      },
+      "clearDeadlineDate": {
+        "type": "boolean"
+      },
+      "clearDeadlineAt": {
+        "type": "boolean"
+      },
+      "clearPlannedAt": {
+        "type": "boolean"
+      },
+      "clearDurationMinutes": {
+        "type": "boolean"
+      },
+      "reminderMode": {
+        "type": "string",
+        "description": "Reminder mode: none, notification, alarm."
+      },
+      "reminderMinutesBefore": {
+        "type": "integer",
+        "description": "Minutes before the planned start (or deadline if no planned start), from 0 to 10080."
+      },
+      "isProject": {
+        "type": "boolean"
+      },
+      "inheritProjectTags": {
+        "type": "boolean",
+        "description": "Copy project tags when changing parent; defaults to true. Set false when restoring a previous task state."
+      },
+      "ownTagIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Собственные теги задачи."
+      },
+      "recurrence": {
+        "$ref": "#/$defs/RecurrenceRule"
+      },
+      "recurrenceScope": {
+        "type": "string"
+      },
+      "clearRecurrence": {
+        "type": "boolean"
+      },
+      "plannedDate": {
+        "type": "string",
+        "description": "Calendar planning date without time, YYYY-MM-DD. Mutually exclusive with plannedAt."
+      },
+      "clearPlannedDate": {
+        "type": "boolean"
+      },
+      "expectedUpdatedAt": {
+        "type": "string",
+        "format": "date-time",
+        "description": "Если передано, изменение разрешено только для этой версии задачи."
+      }
+    },
+    "additionalProperties": false
+  },
+  "GetTasksOut": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/TaskOut"
+        }
+      },
+      "total": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "items",
+      "total"
+    ],
+    "additionalProperties": false
+  },
+  "CommentOut": {
+    "type": "object",
+    "properties": {
+      "taskID": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "text": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "images": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/CommentImageOut"
+        }
+      }
+    },
+    "required": [
+      "taskID",
+      "text",
+      "id",
+      "createdAt",
+      "updatedAt"
+    ],
+    "additionalProperties": false
+  },
+  "CreateCommentIn": {
+    "type": "object",
+    "properties": {
+      "taskID": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "text": {
+        "type": "string"
+      },
+      "images": {
+        "type": "array",
+        "maxItems": 5,
+        "items": {
+          "$ref": "#/$defs/CommentImageIn"
+        }
+      }
+    },
+    "required": [
+      "taskID",
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "UpdateCommentIn": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "images": {
+        "type": "array",
+        "maxItems": 5,
+        "items": {
+          "$ref": "#/$defs/CommentImageIn"
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "GetCommentsOut": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/CommentOut"
+        }
+      },
+      "total": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "items",
+      "total"
+    ],
+    "additionalProperties": false
+  },
+  "BoardOut": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "parentID": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "filterCompleted": {
+        "type": "boolean"
+      },
+      "tagIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "code": {
+        "type": "string"
+      },
+      "excludedInheritedTagIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Теги, исключённые из наследуемого фильтра этой доски; собственные tagIDs продолжают применяться."
+      }
+    },
+    "required": [
+      "name",
+      "id",
+      "createdAt",
+      "updatedAt",
+      "tagIDs",
+      "excludedInheritedTagIDs"
+    ],
+    "additionalProperties": false
+  },
+  "CreateBoardIn": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "parentID": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "filterCompleted": {
+        "type": "boolean"
+      },
+      "tagIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "excludedInheritedTagIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Теги, исключённые из наследуемого фильтра этой доски; собственные tagIDs продолжают применяться."
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "additionalProperties": false
+  },
+  "UpdateBoardIn": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "parentID": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "filterCompleted": {
+        "type": "boolean"
+      },
+      "tagIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "clearParentID": {
+        "type": "boolean"
+      },
+      "clearFilterCompleted": {
+        "type": "boolean"
+      },
+      "excludedInheritedTagIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Теги, исключённые из наследуемого фильтра этой доски; собственные tagIDs продолжают применяться."
+      }
+    },
+    "additionalProperties": false
+  },
+  "GetBoardsOut": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/BoardOut"
+        }
+      },
+      "total": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "items",
+      "total"
+    ],
+    "additionalProperties": false
+  },
+  "LoginIn": {
+    "type": "object",
+    "required": [
+      "username",
+      "password"
+    ],
+    "properties": {
+      "username": {
+        "type": "string"
+      },
+      "password": {
+        "type": "string",
+        "format": "password"
+      }
+    },
+    "additionalProperties": false
+  },
+  "RegisterIn": {
+    "type": "object",
+    "required": [
+      "username",
+      "password",
+      "timeZone"
+    ],
+    "properties": {
+      "username": {
+        "type": "string"
+      },
+      "password": {
+        "type": "string",
+        "format": "password"
+      },
+      "timeZone": {
+        "type": "string"
+      },
+      "avatarEmoji": {
+        "type": "string",
+        "default": ""
+      }
+    },
+    "additionalProperties": false
+  },
+  "UpdateProfileIn": {
+    "type": "object",
+    "required": [
+      "avatarEmoji"
+    ],
+    "properties": {
+      "avatarEmoji": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "AuthenticationOut": {
+    "type": "object",
+    "required": [
+      "user",
+      "accessToken",
+      "expiresAt"
+    ],
+    "properties": {
+      "user": {
+        "$ref": "#/$defs/UserOut"
+      },
+      "accessToken": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "additionalProperties": false
+  },
+  "CreateBugReportIn": {
+    "type": "object",
+    "required": [
+      "id",
+      "description",
+      "platform",
+      "appVersion"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "description": {
+        "type": "string"
+      },
+      "screenshotBase64": {
+        "type": "string",
+        "description": "Растровый скриншот в Base64."
+      },
+      "screenshotMime": {
+        "type": "string"
+      },
+      "platform": {
+        "type": "string"
+      },
+      "appVersion": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "BugReportOut": {
+    "type": "object",
+    "required": [
+      "id",
+      "createdAt"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "additionalProperties": false
+  },
+  "SetTaskOrderIn": {
+    "type": "object",
+    "required": [
+      "taskIDs"
+    ],
+    "properties": {
+      "taskIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Идентификаторы задач в порядке отображения."
+      },
+      "initializeOnly": {
+        "type": "boolean",
+        "description": "Начальная загрузка порядка с устройства."
+      }
+    },
+    "additionalProperties": false
+  },
+  "TaskOrderOut": {
+    "type": "object",
+    "required": [
+      "taskIDs",
+      "revision"
+    ],
+    "properties": {
+      "taskIDs": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Идентификаторы задач в порядке отображения."
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int64"
+      }
+    },
+    "additionalProperties": false
+  },
+  "CommentImageOut": {
+    "type": "object",
+    "required": [
+      "id",
+      "contentType",
+      "fileName",
+      "byteSize"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "contentType": {
+        "type": "string"
+      },
+      "fileName": {
+        "type": "string"
+      },
+      "byteSize": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "CommentImageIn": {
+    "type": "object",
+    "required": [
+      "id"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "contentType": {
+        "type": "string"
+      },
+      "fileName": {
+        "type": "string"
+      },
+      "data": {
+        "type": "string",
+        "format": "byte"
+      }
+    },
+    "description": "A note attachment of any file type; the legacy image field name is kept for compatibility. Up to 5 MiB per new file, 5 files and 25 MiB per note. Older retained files remain accessible.",
+    "additionalProperties": false
+  },
+  "RecurrenceRule": {
+    "type": "object",
+    "required": [
+      "id",
+      "mode",
+      "frequency",
+      "interval",
+      "startDate",
+      "timeZone"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid",
+        "x-go-name": "ID"
+      },
+      "mode": {
+        "type": "string"
+      },
+      "frequency": {
+        "type": "string"
+      },
+      "interval": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 99
+      },
+      "weekdays": {
+        "type": "array",
+        "maxItems": 7,
+        "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7
+        }
+      },
+      "startDate": {
+        "type": "string"
+      },
+      "timeZone": {
+        "type": "string"
+      },
+      "endDate": {
+        "type": "string"
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      }
+    },
+    "additionalProperties": false
+  },
+  "TaskRecurrence": {
+    "type": "object",
+    "required": [
+      "seriesID",
+      "rule",
+      "date",
+      "index",
+      "skipped",
+      "exception",
+      "active"
+    ],
+    "properties": {
+      "seriesID": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "rule": {
+        "$ref": "#/$defs/RecurrenceRule"
+      },
+      "date": {
+        "type": "string"
+      },
+      "index": {
+        "type": "integer"
+      },
+      "skipped": {
+        "type": "boolean"
+      },
+      "exception": {
+        "type": "boolean"
+      },
+      "active": {
+        "type": "boolean"
+      },
+      "template": {
+        "$ref": "#/$defs/TaskOut"
+      },
+      "completedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "additionalProperties": false
+  },
+  "RecurrenceActionIn": {
+    "type": "object",
+    "required": [
+      "action"
+    ],
+    "properties": {
+      "action": {
+        "type": "string"
+      },
+      "completedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "additionalProperties": false
+  },
+  "TaskCompletionIn": {
+    "type": "object",
+    "properties": {
+      "completedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "additionalProperties": false
+  },
+  "CalendarBlockInput": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "sleep",
+          "lunch",
+          "custom"
+        ]
+      },
+      "startsAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "durationMinutes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1440
+      },
+      "weekdays": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7
+        }
+      },
+      "timeZone": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "title",
+      "kind",
+      "startsAt",
+      "durationMinutes",
+      "timeZone"
+    ],
+    "additionalProperties": false
+  },
+  "CreateCalendarBlockIn": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "sleep",
+          "lunch",
+          "custom"
+        ]
+      },
+      "startsAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "durationMinutes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1440
+      },
+      "weekdays": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7
+        }
+      },
+      "timeZone": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string",
+        "format": "uuid",
+        "x-go-name": "ID"
+      }
+    },
+    "required": [
+      "title",
+      "kind",
+      "startsAt",
+      "durationMinutes",
+      "timeZone"
+    ],
+    "additionalProperties": false
+  },
+  "CalendarBlockOut": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "sleep",
+          "lunch",
+          "custom"
+        ]
+      },
+      "startsAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "durationMinutes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1440
+      },
+      "weekdays": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7
+        }
+      },
+      "timeZone": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string",
+        "format": "uuid",
+        "x-go-name": "ID"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "exceptions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/CalendarBlockException"
+        }
+      }
+    },
+    "required": [
+      "title",
+      "kind",
+      "startsAt",
+      "durationMinutes",
+      "timeZone",
+      "id",
+      "weekdays",
+      "createdAt",
+      "updatedAt",
+      "exceptions"
+    ],
+    "additionalProperties": false
+  },
+  "GetCalendarBlocksOut": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/CalendarBlockOut"
+        }
+      },
+      "total": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "items",
+      "total"
+    ],
+    "additionalProperties": false
+  },
+  "CalendarBlockException": {
+    "type": "object",
+    "required": [
+      "occurrenceDate",
+      "startsAt",
+      "durationMinutes"
+    ],
+    "properties": {
+      "occurrenceDate": {
+        "type": "string"
+      },
+      "startsAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "durationMinutes": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "CalendarBlockExceptionInput": {
+    "type": "object",
+    "required": [
+      "startsAt",
+      "durationMinutes"
+    ],
+    "properties": {
+      "startsAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "durationMinutes": {
+        "type": "integer"
+      }
+    },
+    "additionalProperties": false
+  },
+  "IntegrationTokenStatus": {
+    "type": "object",
+    "required": [
+      "exists"
+    ],
+    "properties": {
+      "exists": {
+        "type": "boolean"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "additionalProperties": false
+  },
+  "IssuedIntegrationToken": {
+    "type": "object",
+    "required": [
+      "token",
+      "createdAt"
+    ],
+    "properties": {
+      "token": {
+        "type": "string",
+        "description": "Показывается только в этом ответе; замена отзывает прежний токен."
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "additionalProperties": false
+  },
+  "PlanningChange": {
+    "type": "object",
+    "required": [
+      "id",
+      "expectedUpdatedAt"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "expectedUpdatedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "plannedAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "plannedDate": {
+        "type": "string"
+      },
+      "durationMinutes": {
+        "type": "integer"
+      },
+      "clearPlanning": {
+        "type": "boolean"
+      },
+      "clearDuration": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "ApplyPlanningIn": {
+    "type": "object",
+    "required": [
+      "changes"
+    ],
+    "properties": {
+      "changes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/PlanningChange"
+        }
+      },
+      "preview": {
+        "type": "boolean"
+      },
+      "allowOverlap": {
+        "type": "boolean",
+        "description": "По умолчанию пересечения запрещены; true допускает максимум две параллельные задачи."
+      }
+    },
+    "additionalProperties": false
+  },
+  "PlanningResult": {
+    "type": "object",
+    "required": [
+      "before",
+      "after",
+      "applied"
+    ],
+    "properties": {
+      "before": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/TaskOut"
+        }
+      },
+      "after": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/TaskOut"
+        }
+      },
+      "applied": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  }
+}
