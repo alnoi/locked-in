@@ -25,4 +25,13 @@ func (a Actor) Require() error {
 	}
 	return nil
 }
+func (a Actor) RequireSession() error {
+	if err := a.Require(); err != nil {
+		return err
+	}
+	if a.SessionID == uuid.Nil {
+		return apperr.ErrUnauthorized()
+	}
+	return nil
+}
 func (a Actor) Scope() *uuid.UUID { return &a.UserID }

@@ -120,6 +120,9 @@ func (u *UseCase) UpdateTask(ctx context.Context, scope *uuid.UUID, in *models.U
 		if err != nil {
 			return err
 		}
+		if in.ExpectedUpdatedAt != nil && !current.UpdatedAt.Equal(*in.ExpectedUpdatedAt) {
+			return apperr.ErrConflict()
+		}
 		if err := models.ValidateTaskEditable(current); err != nil {
 			return err
 		}

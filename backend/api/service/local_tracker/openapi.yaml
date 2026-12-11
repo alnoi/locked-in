@@ -2004,6 +2004,113 @@
           }
         }
       }
+    },
+    "/api/v1/me/integration-token": {
+      "get": {
+        "operationId": "GetIntegrationToken",
+        "responses": {
+          "200": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationTokenStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "RotateIntegrationToken",
+        "responses": {
+          "201": {
+            "description": "Успешно",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedIntegrationToken"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "RevokeIntegrationToken",
+        "responses": {
+          "204": {
+            "description": "Успешно"
+          },
+          "default": {
+            "description": "Ошибка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/planning": {
+      "post": {
+        "operationId": "ApplyPlanning",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyPlanningIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Предпросмотр или атомарно применённое расписание",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanningResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Ошибка",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2481,6 +2588,11 @@
           },
           "clearPlannedDate": {
             "type": "boolean"
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Если передано, изменение разрешено только для этой версии задачи."
           }
         }
       },
@@ -3270,6 +3382,117 @@
           },
           "durationMinutes": {
             "type": "integer"
+          }
+        }
+      },
+      "IntegrationTokenStatus": {
+        "type": "object",
+        "required": [
+          "exists"
+        ],
+        "properties": {
+          "exists": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "IssuedIntegrationToken": {
+        "type": "object",
+        "required": [
+          "token",
+          "createdAt"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Показывается только в этом ответе; замена отзывает прежний токен."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PlanningChange": {
+        "type": "object",
+        "required": [
+          "id",
+          "expectedUpdatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "plannedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "plannedDate": {
+            "type": "string"
+          },
+          "durationMinutes": {
+            "type": "integer"
+          },
+          "clearPlanning": {
+            "type": "boolean"
+          },
+          "clearDuration": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ApplyPlanningIn": {
+        "type": "object",
+        "required": [
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanningChange"
+            }
+          },
+          "preview": {
+            "type": "boolean"
+          },
+          "allowOverlap": {
+            "type": "boolean",
+            "description": "По умолчанию пересечения запрещены; true допускает максимум две параллельные задачи."
+          }
+        }
+      },
+      "PlanningResult": {
+        "type": "object",
+        "required": [
+          "before",
+          "after",
+          "applied"
+        ],
+        "properties": {
+          "before": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskOut"
+            }
+          },
+          "after": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskOut"
+            }
+          },
+          "applied": {
+            "type": "boolean"
           }
         }
       }

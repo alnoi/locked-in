@@ -60,7 +60,18 @@ func (u *UseCase) Authenticate(ctx context.Context, token string) (models.Authen
 		return models.AuthenticatedSession{}, err
 	}
 	if len(sessions) == 0 {
-		return models.AuthenticatedSession{}, apperr.ErrUnauthorized()
+		tokens, err := u.sessions.GetIntegrationTokens(ctx, models.GetIntegrationTokensFilters{TokenHash: hash})
+		if err != nil {
+			return models.AuthenticatedSession{}, err
+		}
+		if len(tokens) == 0 {
+			return models.AuthenticatedSession{}, apperr.ErrUnauthorized()
+		}
+		user, err := u.GetUser(ctx, &tokens[0].UserID)
+		if err != nil {
+			return models.AuthenticatedSession{}, err
+		}
+		return models.AuthenticatedSession{User: user}, nil
 	}
 	user, err := u.GetUser(ctx, &sessions[0].UserID)
 	if err != nil {

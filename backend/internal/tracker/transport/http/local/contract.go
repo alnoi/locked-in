@@ -10,6 +10,7 @@ import (
 )
 
 type trackerUseCase interface {
+	ApplyPlanning(context.Context, identity.Actor, models.ApplyPlanningIn) (models.PlanningResult, error)
 	GetCalendarBlocks(context.Context, identity.Actor) (models.GetCalendarBlocksOut, error)
 	CreateCalendarBlock(context.Context, identity.Actor, models.CreateCalendarBlockIn) (models.CalendarBlock, error)
 	UpdateCalendarBlock(context.Context, identity.Actor, models.UpdateCalendarBlockIn) (models.CalendarBlock, error)
