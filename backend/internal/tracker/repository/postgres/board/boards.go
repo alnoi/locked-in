@@ -40,11 +40,11 @@ func (r *Repository) GetBoardsCount(ctx context.Context, filters models.GetBoard
 	return value, nil
 }
 func (r *Repository) CreateBoard(ctx context.Context, in *models.CreateBoardIn) (models.Board, error) {
-	args := pgx.NamedArgs{"owner_id": in.OwnerID, "name": in.Name, "parent_id": in.ParentID, "filter_completed": in.FilterCompleted}
+	args := pgx.NamedArgs{"owner_id": in.OwnerID, "name": in.Name, "parent_id": in.ParentID, "filter_completed": in.FilterCompleted, "excluded_inherited_tag_ids": in.ExcludedInheritedTagIDs}
 	return r.write(ctx, createQuery, args)
 }
 func (r *Repository) UpdateBoard(ctx context.Context, scope *uuid.UUID, in *models.UpdateBoardIn) (models.Board, error) {
-	args := pgx.NamedArgs{"id": in.ID, "scope": scope, "name": in.Name, "parent_id": in.ParentID, "filter_completed": in.FilterCompleted, "clear_parent_id": in.ClearParentID, "clear_filter_completed": in.ClearFilterCompleted}
+	args := pgx.NamedArgs{"id": in.ID, "scope": scope, "name": in.Name, "parent_id": in.ParentID, "filter_completed": in.FilterCompleted, "excluded_inherited_tag_ids": in.ExcludedInheritedTagIDs, "clear_parent_id": in.ClearParentID, "clear_filter_completed": in.ClearFilterCompleted}
 	return r.write(ctx, updateQuery, args)
 }
 func (r *Repository) SoftDeleteBoard(ctx context.Context, filters models.DeleteBoardFilters) (int64, error) {

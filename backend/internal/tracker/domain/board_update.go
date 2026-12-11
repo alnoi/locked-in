@@ -28,5 +28,8 @@ func ApplyBoardUpdate(value models.Board, in *models.UpdateBoardIn) (models.Boar
 	if in.TagIDs != nil {
 		value.TagIDs = *in.TagIDs
 	}
+	if in.ExcludedInheritedTagIDs != nil {
+		value.ExcludedInheritedTagIDs = *in.ExcludedInheritedTagIDs
+	}
 	return value, nil
 }

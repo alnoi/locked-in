@@ -7,20 +7,22 @@ import (
 )
 
 type CreateBoardIn struct {
-	OwnerID         uuid.UUID
-	Name            string
-	ParentID        *uuid.UUID
-	FilterCompleted *bool
-	TagIDs          []uuid.UUID
+	OwnerID                 uuid.UUID
+	Name                    string
+	ParentID                *uuid.UUID
+	FilterCompleted         *bool
+	TagIDs                  []uuid.UUID
+	ExcludedInheritedTagIDs []uuid.UUID
 }
 type UpdateBoardIn struct {
-	ID                   uuid.UUID
-	Name                 *string
-	ParentID             *uuid.UUID
-	FilterCompleted      *bool
-	TagIDs               *[]uuid.UUID
-	ClearParentID        bool
-	ClearFilterCompleted bool
+	ID                      uuid.UUID
+	Name                    *string
+	ParentID                *uuid.UUID
+	FilterCompleted         *bool
+	TagIDs                  *[]uuid.UUID
+	ExcludedInheritedTagIDs *[]uuid.UUID
+	ClearParentID           bool
+	ClearFilterCompleted    bool
 }
 type GetBoardsFilters struct {
 	SortBy        *string

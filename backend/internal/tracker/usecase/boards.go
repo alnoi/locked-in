@@ -35,7 +35,7 @@ func (u *UseCase) CreateBoard(ctx context.Context, scope *uuid.UUID, in *models.
 	var result models.Board
 	err := u.mutate(ctx, scope, func(ctx context.Context) error {
 		in.OwnerID = *scope
-		value := models.Board{Name: in.Name, ParentID: in.ParentID, FilterCompleted: in.FilterCompleted, TagIDs: in.TagIDs}
+		value := models.Board{Name: in.Name, ParentID: in.ParentID, FilterCompleted: in.FilterCompleted, TagIDs: in.TagIDs, ExcludedInheritedTagIDs: in.ExcludedInheritedTagIDs}
 		if err := u.validateBoard(ctx, scope, value); err != nil {
 			return err
 		}
@@ -123,10 +123,13 @@ func (u *UseCase) validateBoard(ctx context.Context, scope *uuid.UUID, value mod
 	if err := models.ValidateName(value.Name); err != nil {
 		return err
 	}
-	if value.Code != nil && (value.ParentID != nil || len(value.TagIDs) > 0 || value.FilterCompleted != nil) {
+	if value.Code != nil && (value.ParentID != nil || len(value.TagIDs) > 0 || len(value.ExcludedInheritedTagIDs) > 0 || value.FilterCompleted != nil) {
 		return apperr.ErrValidation()
 	}
 	if err := u.validateTags(ctx, scope, value.TagIDs); err != nil {
+		return err
+	}
+	if err := u.validateTags(ctx, scope, value.ExcludedInheritedTagIDs); err != nil {
 		return err
 	}
 	boards, err := u.dependencies.Boards.GetBoards(ctx, models.GetBoardsFilters{Scope: scope})
