@@ -2629,6 +2629,14 @@
           },
           "code": {
             "type": "string"
+          },
+          "excludedInheritedTagIDs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Теги, исключённые из наследуемого фильтра этой доски; собственные tagIDs продолжают применяться."
           }
         },
         "required": [
@@ -2636,7 +2644,8 @@
           "id",
           "createdAt",
           "updatedAt",
-          "tagIDs"
+          "tagIDs",
+          "excludedInheritedTagIDs"
         ]
       },
       "CreateBoardIn": {
@@ -2658,6 +2667,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "excludedInheritedTagIDs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Теги, исключённые из наследуемого фильтра этой доски; собственные tagIDs продолжают применяться."
           }
         },
         "required": [
@@ -2689,6 +2706,14 @@
           },
           "clearFilterCompleted": {
             "type": "boolean"
+          },
+          "excludedInheritedTagIDs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Теги, исключённые из наследуемого фильтра этой доски; собственные tagIDs продолжают применяться."
           }
         }
       },

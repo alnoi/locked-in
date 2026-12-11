@@ -1,6 +1,9 @@
 package domain
 
 import (
+	"bytes"
+	"slices"
+
 	"github.com/alnoi/locked-in/backend/internal/app/apperr"
 	"github.com/alnoi/locked-in/backend/internal/tracker/models"
 	"github.com/google/uuid"
@@ -35,7 +38,7 @@ func ValidateTaskHierarchy(task models.Task, tasks []models.Task) error {
 }
 func ValidateBoardHierarchy(board models.Board, boards []models.Board) error {
 	if board.ParentID == nil {
-		if len(board.TagIDs) > 0 || board.FilterCompleted != nil {
+		if len(board.TagIDs) > 0 || len(board.ExcludedInheritedTagIDs) > 0 || board.FilterCompleted != nil {
 			return apperr.ErrValidation()
 		}
 		return nil
@@ -68,7 +71,7 @@ func ResolveBoardSelection(id uuid.UUID, boards []models.Board) (models.BoardSel
 	}
 	visited := map[uuid.UUID]struct{}{}
 	selection := models.BoardSelection{}
-	seenTags := map[uuid.UUID]struct{}{}
+	chain := []models.Board{}
 	for {
 		if _, exists := visited[id]; exists {
 			return selection, apperr.ErrConflict()
@@ -78,12 +81,7 @@ func ResolveBoardSelection(id uuid.UUID, boards []models.Board) (models.BoardSel
 		if !exists {
 			return selection, apperr.ErrNotFound()
 		}
-		for _, tagID := range board.TagIDs {
-			if _, seen := seenTags[tagID]; !seen {
-				selection.TagIDs = append(selection.TagIDs, tagID)
-				seenTags[tagID] = struct{}{}
-			}
-		}
+		chain = append(chain, board)
 		if board.FilterCompleted != nil {
 			if selection.Completed != nil && *selection.Completed != *board.FilterCompleted {
 				selection.MatchNone = true
@@ -94,6 +92,19 @@ func ResolveBoardSelection(id uuid.UUID, boards []models.Board) (models.BoardSel
 			if board.Code == nil || *board.Code != "general" {
 				selection.RootID = &board.ID
 			}
+			seenTags := map[uuid.UUID]struct{}{}
+			for index := len(chain) - 1; index >= 0; index-- {
+				for _, tagID := range chain[index].ExcludedInheritedTagIDs {
+					delete(seenTags, tagID)
+				}
+				for _, tagID := range chain[index].TagIDs {
+					seenTags[tagID] = struct{}{}
+				}
+			}
+			for tagID := range seenTags {
+				selection.TagIDs = append(selection.TagIDs, tagID)
+			}
+			slices.SortFunc(selection.TagIDs, func(left, right uuid.UUID) int { return bytes.Compare(left[:], right[:]) })
 			return selection, nil
 		}
 		id = *board.ParentID

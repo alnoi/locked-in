@@ -42,7 +42,7 @@ func selectQuery(filters models.GetBoardsFilters) (string, pgx.NamedArgs) {
 	} else {
 		order += " ASC"
 	}
-	query := "-- selectBoards\nSELECT t.code, t.id, t.owner_id, t.name, t.parent_id, t.filter_completed, t.created_at, t.updated_at, ARRAY(SELECT link.tag_id FROM board_tags link JOIN tags tag ON tag.id=link.tag_id AND tag.owner_id=link.owner_id AND tag.deleted_at IS NULL WHERE link.board_id=t.id AND link.owner_id=t.owner_id ORDER BY link.tag_id) AS tag_ids FROM boards t WHERE " + where + " ORDER BY " + order + ", t.id"
+	query := "-- selectBoards\nSELECT t.code, t.id, t.owner_id, t.name, t.parent_id, t.filter_completed, ARRAY(SELECT excluded.id FROM tags excluded WHERE excluded.id=ANY(t.excluded_inherited_tag_ids) AND excluded.owner_id=t.owner_id AND excluded.deleted_at IS NULL ORDER BY excluded.id) AS excluded_inherited_tag_ids, t.created_at, t.updated_at, ARRAY(SELECT link.tag_id FROM board_tags link JOIN tags tag ON tag.id=link.tag_id AND tag.owner_id=link.owner_id AND tag.deleted_at IS NULL WHERE link.board_id=t.id AND link.owner_id=t.owner_id ORDER BY link.tag_id) AS tag_ids FROM boards t WHERE " + where + " ORDER BY " + order + ", t.id"
 	if filters.Limit != nil {
 		query += " LIMIT @limit"
 		args["limit"] = filters.Limit
@@ -60,9 +60,21 @@ func countQuery(filters models.GetBoardsFilters) (string, pgx.NamedArgs) {
 
 const createQuery = `-- createBoard
 INSERT INTO
-  boards AS t (owner_id, name, parent_id, filter_completed)
+  boards AS t (
+    owner_id,
+    name,
+    parent_id,
+    filter_completed,
+    excluded_inherited_tag_ids
+  )
 VALUES
-  (@owner_id, @name, @parent_id, @filter_completed)
+  (
+    @owner_id,
+    @name,
+    @parent_id,
+    @filter_completed,
+    COALESCE(@excluded_inherited_tag_ids::UUID[], '{}'::UUID[])
+  )
 RETURNING
   t.code,
   t.id,
@@ -70,6 +82,18 @@ RETURNING
   t.name,
   t.parent_id,
   t.filter_completed,
+  ARRAY(
+    SELECT
+      excluded.id
+    FROM
+      tags excluded
+    WHERE
+      excluded.id = ANY (t.excluded_inherited_tag_ids)
+      AND excluded.owner_id = t.owner_id
+      AND excluded.deleted_at IS NULL
+    ORDER BY
+      excluded.id
+  ) AS excluded_inherited_tag_ids,
   t.created_at,
   t.updated_at,
   ARRAY(
@@ -98,6 +122,10 @@ SET
     WHEN @clear_filter_completed THEN NULL
     ELSE COALESCE(@filter_completed, t.filter_completed)
   END,
+  excluded_inherited_tag_ids = COALESCE(
+    @excluded_inherited_tag_ids::UUID[],
+    t.excluded_inherited_tag_ids
+  ),
   updated_at = now()
 WHERE
   t.id = @id
@@ -110,6 +138,18 @@ RETURNING
   t.name,
   t.parent_id,
   t.filter_completed,
+  ARRAY(
+    SELECT
+      excluded.id
+    FROM
+      tags excluded
+    WHERE
+      excluded.id = ANY (t.excluded_inherited_tag_ids)
+      AND excluded.owner_id = t.owner_id
+      AND excluded.deleted_at IS NULL
+    ORDER BY
+      excluded.id
+  ) AS excluded_inherited_tag_ids,
   t.created_at,
   t.updated_at,
   ARRAY(
