@@ -1,12 +1,13 @@
 import SwiftUI
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-  case general, notifications, shortcuts, connection
+  case general, notifications, extensions, shortcuts, connection
   var id: Self { self }
   var title: String {
     switch self {
     case .general: "Основные"
     case .notifications: "Уведомления"
+    case .extensions: "Расширения"
     case .shortcuts: "Сочетания клавиш"
     case .connection: "Подключение"
     }
@@ -15,6 +16,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     switch self {
     case .general: "slider.horizontal.3"
     case .notifications: "bell.badge"
+    case .extensions: "puzzlepiece.extension"
     case .shortcuts: "command"
     case .connection: "network"
     }
@@ -23,6 +25,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     switch self {
     case .general: "Твой ритм и внешний вид."
     case .notifications: "Нужное напоминание в нужный момент."
+    case .extensions: "Твои источники задач. На твоём устройстве."
     case .shortcuts: "Меньше кликов. Больше сделанного."
     case .connection: "Где живут и синхронизируются твои планы."
     }

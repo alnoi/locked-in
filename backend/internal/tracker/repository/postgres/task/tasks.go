@@ -72,7 +72,7 @@ func (r *Repository) write(ctx context.Context, query string, args pgx.NamedArgs
 	return entityToModel(value), nil
 }
 func (r *Repository) SetTaskCompleted(ctx context.Context, scope *uuid.UUID, in *models.SetTaskCompletedIn) (models.Task, error) {
-	return r.write(ctx, completeQuery, pgx.NamedArgs{"scope": scope, "id": in.ID, "completed": in.Completed})
+	return r.write(ctx, completeQuery, pgx.NamedArgs{"scope": scope, "id": in.ID, "completed": in.Completed, "completed_at": in.CompletedAt})
 }
 
 func (r *Repository) RestoreTask(ctx context.Context, scope *uuid.UUID, id uuid.UUID) error {

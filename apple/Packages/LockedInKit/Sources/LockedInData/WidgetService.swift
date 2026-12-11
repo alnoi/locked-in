@@ -29,7 +29,7 @@ public enum WidgetService {
       let remote = try client ?? remote(value)
       let snapshot = try await remote.load()
       guard snapshot.user.id == value.userID else { return }
-      if case .task(let task) = try await remote.apply(.completed(taskID, true)) {
+      if case .task(let task) = try await remote.apply(.completed(taskID, true, at: command.createdAt)) {
         command.acknowledgedTask = task
         try store.update(command)
       }

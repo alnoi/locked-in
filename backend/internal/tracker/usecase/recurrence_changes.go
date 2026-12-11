@@ -154,6 +154,11 @@ func (u *UseCase) RecurrenceAction(ctx context.Context, scope *uuid.UUID, id uui
 		if task.Recurrence == nil {
 			return apperr.ErrValidation()
 		}
+		if action != "deleteFuture" {
+			if err := models.ValidateTaskEditable(task); err != nil {
+				return err
+			}
+		}
 		switch action {
 		case "stop":
 			if err := u.stopRecurrence(ctx, scope, task, false); err != nil {
@@ -169,9 +174,6 @@ func (u *UseCase) RecurrenceAction(ctx context.Context, scope *uuid.UUID, id uui
 			result = task
 			return nil
 		case "skip", "unskip":
-			if task.Completed {
-				return apperr.ErrConflict()
-			}
 			values, err := u.dependencies.Recurrences.GetOccurrences(ctx, models.OccurrenceFilters{Scope: scope, TaskIDs: []uuid.UUID{id}})
 			if err != nil {
 				return err

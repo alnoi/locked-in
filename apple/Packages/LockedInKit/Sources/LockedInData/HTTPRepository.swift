@@ -1,7 +1,7 @@
 import Foundation
 import LockedInDomain
 
-public struct HTTPRepository: TaskSyncRemote, TaskOrderRepository {
+public struct HTTPRepository: TaskSyncRemote, TaskOrderRepository, CompletedTaskHistoryRepository {
   public let baseURL: URL
   private let accessToken: String?
   private let session: URLSession
@@ -26,6 +26,17 @@ public struct HTTPRepository: TaskSyncRemote, TaskOrderRepository {
     return try await Snapshot(
       user: user, tasks: tasks.items, boards: boards.items, lists: lists.items, tags: tags.items,
       comments: comments.items, taskOrder: order, calendarBlocks: calendarBlocks.items)
+  }
+  public func completedTaskHistory(limit: Int, offset: Int) async throws -> CompletedTaskHistoryPage {
+    guard (1...200).contains(limit), offset >= 0 else { throw RequestFailure.invalidRequest }
+    let tasks: Collection<TaskRecord> = try await request("tasks", queryItems: [
+      URLQueryItem(name: "completed", value: "true"),
+      URLQueryItem(name: "limit", value: String(limit)),
+      URLQueryItem(name: "offset", value: String(offset)),
+      URLQueryItem(name: "sortBy", value: "updatedAt"),
+      URLQueryItem(name: "sortDesc", value: "1"),
+    ])
+    return CompletedTaskHistoryPage(items: Array(tasks.items.prefix(limit)), total: tasks.total)
   }
   public func saveTaskOrder(_ ids: [UUID], initializeOnly: Bool) async throws -> TaskOrder {
     try await request("task-order", method: "PUT", body: ["taskIDs": ids.map(\.uuidString), "initializeOnly": initializeOnly])
@@ -148,19 +159,25 @@ public struct HTTPRepository: TaskSyncRemote, TaskOrderRepository {
     return object
   }
   private func request<T: Decodable>(
-    _ path: String, method: String = "GET", body: [String: Any]? = nil
+    _ path: String, method: String = "GET", body: [String: Any]? = nil, queryItems: [URLQueryItem] = []
   ) async throws
     -> T
   {
-    let data = try await send(path, method: method, body: body)
+    let data = try await send(path, method: method, body: body, queryItems: queryItems)
     return try JSONCodec.decoder().decode(T.self, from: data)
   }
   private func remove(_ resource: String, _ id: UUID) async throws {
     _ = try await send(path(resource, id), method: "DELETE")
   }
-  private func send(_ path: String, method: String, body: [String: Any]? = nil) async throws -> Data
-  {
-    var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/" + path))
+  private func send(
+    _ path: String, method: String, body: [String: Any]? = nil, queryItems: [URLQueryItem] = []
+  ) async throws -> Data {
+    guard var components = URLComponents(
+      url: baseURL.appendingPathComponent("api/v1/" + path), resolvingAgainstBaseURL: false
+    ) else { throw URLError(.badURL) }
+    if !queryItems.isEmpty { components.queryItems = (components.queryItems ?? []) + queryItems }
+    guard let url = components.url else { throw URLError(.badURL) }
+    var request = URLRequest(url: url)
     request.httpMethod = method
     request.cachePolicy = .reloadIgnoringLocalCacheData
     if let accessToken { request.setValue("Bearer " + accessToken, forHTTPHeaderField: "Authorization") }

@@ -52,7 +52,7 @@ struct BoardScreen: View {
   }
   private var tasks: [TaskRecord] {
     TrackerRules.tasks(on: boardID, snapshot: model.snapshot).filter {
-      (showCompleted || selection?.completed.contains(true) == true || !$0.completed)
+      (!$0.completed || (board?.isGeneral != true && (showCompleted || selection?.completed.contains(true) == true)))
         && (search.isEmpty || $0.title.localizedCaseInsensitiveContains(search))
     }.sorted { $0.createdAt < $1.createdAt }
   }

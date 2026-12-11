@@ -110,9 +110,13 @@
           return event
         }
         outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown])
-          { [weak self] _ in Task { @MainActor in
-            guard !NoteAttachmentInteraction.isActive else { return }; self?.dismiss()
-          } }
+          { [weak self, weak parent] event in
+            MainActor.assumeIsolated {
+              guard !NoteAttachmentInteraction.isActive, let parent,
+                MacOutsideClickPolicy.shouldDismiss(event, window: parent) else { return }
+              self?.dismiss()
+            }
+          }
       }
       private func dismiss() { close(); closed?() }
       func close() {

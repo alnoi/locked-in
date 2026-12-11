@@ -21,6 +21,7 @@ struct CalendarWorkspace: View {
     @State private var preparingMonth = false
     @State private var hoveredWeekDay: Date?
     @State private var taskRenderCache = CalendarTaskRenderCache()
+    @State private var blockOverlapCache = CalendarBlockOverlapCache()
     @State private var interaction: CalendarTaskInteraction?
     @State private var blockDragging = false
     @State private var blockResizing = false
@@ -161,12 +162,12 @@ struct CalendarWorkspace: View {
                                   })
                                 timelineTaskBlocks(dates: dates, width: (width - 48) / CGFloat(dates.count))
                                 if let interaction {
-                                  CalendarInteractionShadow(task: interaction.task, duration: interaction.duration)
+                                  CalendarInteractionShadow(task: interaction.projectedTask ?? interaction.task, duration: interaction.duration)
                                     .frame(width: interaction.frame.width, height: interaction.frame.height)
                                     .background(TaskTagStyle.color(interaction.task, tags: model.snapshot.tags).opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
                                     .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(TaskTagStyle.color(interaction.task, tags: model.snapshot.tags).opacity(0.6)) }
                                     .themeShadow(darkOpacity: 0.16, lightOpacity: 0.05, radius: 8, y: 3)
-                                    .opacity(interaction.settling ? 1 : 0.62)
+                                    .opacity(interaction.handingOff ? 0 : interaction.settling ? 1 : 0.62)
                                     .offset(x: interaction.frame.minX, y: interaction.frame.minY)
                                     .allowsHitTesting(false)
                                 }
@@ -215,6 +216,7 @@ struct CalendarWorkspace: View {
         }.onReceive(edgeClock) { _ in advanceDragEdges() }
         .onChange(of: interaction != nil) { _, active in interactionChanged?(active || blockDragging) }
         .onChange(of: blockDragging) { _, active in interactionChanged?(active || interaction != nil) }
+        .onChange(of: model.mutationRevision) { _, _ in finishLandingIfReady() }
         .onDisappear { nativePointer = nil; nativeTarget = nil; outgoingPeriod = nil; edgeMotion.reset(); interactionChanged?(false) }
         .onChange(of: mode) { _, value in
           cancelInteraction(); nativePointer = nil; edgeMotion.reset()
@@ -395,7 +397,7 @@ struct CalendarWorkspace: View {
       }.frame(width: width, height: hourHeight * 24)
     }
     private func scheduleDroppedTask(_ id: UUID, date: Date, hour: Int, location: CGPoint) {
-      guard model.canEdit, let task = tasks.first(where: { $0.id == id }) else { return }
+      guard model.canEdit, let task = tasks.first(where: { $0.id == id }), !task.completed else { return }
       let duration = Double(task.durationMinutes ?? 60)
       let neighbors = TimelineLayout.placements(tasks: renderData.timed(on: date).filter { $0.id != id }, day: date, calendar: calendar)
       let raw = Double(hour * 60) + Double(location.y / hourHeight * 60)
@@ -407,20 +409,36 @@ struct CalendarWorkspace: View {
     private func taskHeight(minutes: Double) -> CGFloat {
       max(1, CGFloat(minutes) / 60 * hourHeight)
     }
+    private func taskFrame(_ placement: TimelinePlacement, on date: Date, index: Int, width: CGFloat,
+      blocks: CalendarBlockOverlapData) -> CGRect {
+      let laneWidth = (width - 6) / CGFloat(placement.columns)
+      var frame = CGRect(x: 48 + CGFloat(index) * width + 3 + laneWidth * CGFloat(placement.column),
+        y: CGFloat(placement.startMinute) / 60 * hourHeight,
+        width: max(1, laneWidth - 3), height: taskHeight(minutes: placement.durationMinutes))
+      if blocks.overlaps(placement, on: date) {
+        // Inset inside the task's own lane so neighbouring tasks keep their slots.
+        frame = frame.insetBy(dx: min(8, frame.width * 0.08), dy: 0)
+      }
+      return frame
+    }
     private func taskLayouts(dates: [Date], width: CGFloat, includeSource: Bool = true) -> [CalendarTaskLayout] {
       var layouts: [CalendarTaskLayout] = []
-      for (index, date) in dates.enumerated() {
-        for placement in renderData.placements(on: date) where placement.id != interaction?.task.id {
-          let frame = CGRect(x: 48 + CGFloat(index) * width + 3 + (width - 6) / CGFloat(placement.columns) * CGFloat(placement.column),
-            y: CGFloat(placement.startMinute) / 60 * hourHeight,
-            width: max(1, (width - 6) / CGFloat(placement.columns) - 3),
-            height: taskHeight(minutes: placement.durationMinutes))
-          layouts.append(CalendarTaskLayout(task: placement.task, date: date, dayIndex: index, frame: frame))
+      if includeSource, let landing = interaction?.landingLayouts {
+        layouts = landing.filter { $0.task.id != interaction?.task.id }
+      } else {
+        let data = renderData
+        let blocks = blockOverlapCache.value(blocks: model.snapshot.calendarBlocks, calendar: calendar)
+        for (index, date) in dates.enumerated() {
+          for placement in data.placements(on: date) where placement.id != interaction?.task.id {
+            let frame = taskFrame(placement, on: date, index: index, width: width, blocks: blocks)
+            layouts.append(CalendarTaskLayout(task: placement.task, date: date, dayIndex: index, frame: frame))
+          }
         }
       }
       if includeSource, let interaction {
-        layouts.append(CalendarTaskLayout(task: interaction.task, date: interaction.date,
-          dayIndex: interaction.sourceIndex, frame: interaction.originalFrame))
+        // Keep the gesture's carrier identity alive while its final frame settles.
+        layouts.append(CalendarTaskLayout(task: interaction.projectedTask ?? interaction.task, date: interaction.date,
+          dayIndex: interaction.sourceIndex, frame: interaction.settling ? interaction.frame : interaction.originalFrame))
       }
       return layouts
     }
@@ -432,8 +450,53 @@ struct CalendarWorkspace: View {
               frame: layout.frame, drag: drag, resizing: resizing)
           }, ended: finishInteraction, cancelled: cancelInteraction)
           .frame(width: layout.frame.width, height: layout.frame.height)
-          .opacity(interaction?.task.id == layout.task.id ? (dates.contains(layout.date) ? 0.18 : 0.001) : 1)
+          .opacity(taskOpacity(layout, dates: dates))
           .offset(x: layout.frame.minX + (interaction?.task.id == layout.task.id ? 0 : incomingPageOffset), y: layout.frame.minY)
+      }
+    }
+    private func taskOpacity(_ layout: CalendarTaskLayout, dates: [Date]) -> Double {
+      guard let interaction, interaction.task.id == layout.task.id else { return 1 }
+      if interaction.settling { return interaction.handingOff ? 1 : 0 }
+      return dates.contains(layout.date) ? 0.18 : 0.001
+    }
+    private func landingLayouts(for task: TaskRecord, dates: [Date], width: CGFloat) -> [CalendarTaskLayout] {
+      let data = renderData
+      let blocks = blockOverlapCache.value(blocks: model.snapshot.calendarBlocks, calendar: calendar)
+      return dates.enumerated().flatMap { index, date in
+        let existing = data.placements(on: date)
+        let dayEnd = calendar.date(byAdding: .day, value: 1, to: date) ?? date
+        let affected = existing.contains { $0.id == task.id } || TrackerRules.overlaps(task, from: date, to: dayEnd)
+        let placements: [TimelinePlacement]
+        if affected {
+          let projected = data.timed(on: date).filter { $0.id != task.id } + [task]
+          placements = TimelineLayout.placements(tasks: projected, day: date, calendar: calendar)
+        } else {
+          placements = existing
+        }
+        return placements.map { placement in
+          CalendarTaskLayout(task: placement.task, date: date, dayIndex: index,
+            frame: taskFrame(placement, on: date, index: index, width: width, blocks: blocks))
+        }
+      }
+    }
+    private func finishLandingIfReady() {
+      guard let value = interaction, value.settling, value.animationFinished, !value.handingOff,
+        let projected = value.projectedTask,
+        let saved = model.snapshot.tasks.first(where: { $0.id == value.task.id }),
+        saved.plannedAt == projected.plannedAt, saved.plannedDate == projected.plannedDate,
+        saved.durationMinutes == projected.durationMinutes else { return }
+      handoffLanding(value)
+    }
+    private func handoffLanding(_ pending: CalendarTaskInteraction) {
+      var value = pending
+      value.handingOff = true
+      let token = value.token
+      let phase = value.landingPhase
+      // Handoff as soon as the local snapshot is ready, without waiting for reminders or networking.
+      withAnimation(.easeOut(duration: reduceMotion ? 0.06 : 0.1)) { interaction = value } completion: {
+        guard interaction?.token == token, interaction?.landingPhase == phase else { return }
+        var transaction = Transaction(); transaction.disablesAnimations = true
+        withTransaction(transaction) { interaction = nil }
       }
     }
     private func advanceDragEdges() {
@@ -474,8 +537,8 @@ struct CalendarWorkspace: View {
         }
       }
     }
-    private func refreshInteraction() {
-      guard var value = interaction, !value.settling else { return }
+    private func refreshInteraction(_ latest: CalendarTaskInteraction? = nil) {
+      guard var value = latest ?? interaction, !value.settling else { return }
       let point = CGPoint(x: value.pointer.x - timelineFrame.minX, y: value.pointer.y - timelineFrame.minY)
       if value.resizing {
         value.frame.size.height = min(hourHeight * 24 - value.originalFrame.minY,
@@ -494,18 +557,16 @@ struct CalendarWorkspace: View {
     }
     private func updateInteraction(task: TaskRecord, date: Date, sourceIndex: Int,
       frame: CGRect, drag: DragGesture.Value, resizing: Bool) {
-      guard model.canEdit, interaction?.settling != true else { return }
-      if interaction == nil {
-        let grab = CGPoint(x: drag.startLocation.x - timelineFrame.minX - frame.minX,
-          y: drag.startLocation.y - timelineFrame.minY - frame.minY)
-        interaction = CalendarTaskInteraction(task: task, date: date, sourceIndex: sourceIndex,
-          originalFrame: frame, frame: frame, resizing: resizing, duration: task.durationMinutes ?? 60,
-          pointer: drag.location, grabPoint: grab)
-      }
-      guard interaction?.task.id == task.id else { return }
-      interaction?.pointer = drag.location
-      interaction?.translation = drag.translation
-      refreshInteraction()
+      guard model.canEdit, !task.completed, interaction?.settling != true else { return }
+      let grab = CGPoint(x: drag.startLocation.x - timelineFrame.minX - frame.minX,
+        y: drag.startLocation.y - timelineFrame.minY - frame.minY)
+      var value = interaction ?? CalendarTaskInteraction(task: task, date: date, sourceIndex: sourceIndex,
+        originalFrame: frame, frame: frame, resizing: resizing, duration: task.durationMinutes ?? 60,
+        pointer: drag.location, grabPoint: grab)
+      guard value.task.id == task.id else { return }
+      value.pointer = drag.location
+      value.translation = drag.translation
+      refreshInteraction(value)
     }
     private func finishInteraction() {
       let dates = mode == .week ? week : [day]
@@ -514,7 +575,7 @@ struct CalendarWorkspace: View {
       let targetIndex = value.resizing ? (dates.firstIndex(of: value.date) ?? 0)
         : min(dates.count - 1, max(0, Int(floor((value.frame.midX - 48) / width))))
       let date = dates[targetIndex]
-      let neighbors = TimelineLayout.placements(tasks: tasks.filter { $0.id != value.task.id }, day: date)
+      let neighbors = renderData.placements(on: date).filter { $0.id != value.task.id }
       var input = TaskInput(value.task)
       let originalStart = value.originalFrame.minY / hourHeight * 60
       var minute = originalStart
@@ -537,32 +598,56 @@ struct CalendarWorkspace: View {
       projected.plannedAt = input.plannedAt
       projected.plannedDate = input.plannedDate
       projected.durationMinutes = input.durationMinutes
-      let placements = TimelineLayout.placements(tasks: tasks.filter { $0.id != projected.id } + [projected], day: date)
-      if let placement = placements.first(where: { $0.id == projected.id }) {
-        value.frame = CGRect(x: 48 + CGFloat(targetIndex) * width + 3 + (width - 6) / CGFloat(placement.columns) * CGFloat(placement.column),
-          y: CGFloat(placement.startMinute) / 60 * hourHeight,
-          width: max(1, (width - 6) / CGFloat(placement.columns) - 3),
-          height: taskHeight(minutes: placement.durationMinutes))
+      let landing = landingLayouts(for: projected, dates: dates, width: width)
+      if let target = landing.first(where: { $0.task.id == projected.id && $0.dayIndex == targetIndex }) {
+        value.frame = target.frame
       }
       value.duration = input.durationMinutes ?? 60
+      value.projectedTask = projected
+      value.landingLayouts = landing
       value.settling = true
       let token = value.token
-      withAnimation(.snappy(duration: 0.18, extraBounce: 0)) { interaction = value }
+      let phase = value.landingPhase
+      // The shadow and neighbouring columns start their final movement together.
+      withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .smooth(duration: 0.24)) {
+        interaction = value
+      } completion: {
+        guard interaction?.token == token, interaction?.landingPhase == phase else { return }
+        interaction?.animationFinished = true
+        if model.snapshot.tasks.contains(where: {
+          $0.id == projected.id && $0.plannedAt == projected.plannedAt && $0.plannedDate == projected.plannedDate
+            && $0.durationMinutes == projected.durationMinutes
+        }) {
+          finishLandingIfReady()
+        } else {
+          // Snapshot, cache and widget updates must not block the first landing frames.
+          persistLanding(value, input: input)
+        }
+      }
+    }
+    private func persistLanding(_ value: CalendarTaskInteraction, input: TaskInput) {
+      let token = value.token
       Task { @MainActor in
-        let animation = Task { try? await Task.sleep(for: .milliseconds(180)) }
         do {
           try await model.mutate(.task(value.task.id, input))
-          await animation.value
+          finishLandingIfReady()
         } catch {
           model.errorMessage = model.friendly(error)
-          if interaction?.token == token {
-            withAnimation(.easeOut(duration: 0.12)) { interaction?.frame = value.originalFrame }
-            try? await Task.sleep(for: .milliseconds(120))
+          guard interaction?.token == token else { return }
+          var restored = value
+          restored.frame = value.originalFrame
+          restored.projectedTask = value.task
+          restored.landingLayouts = nil
+          restored.animationFinished = false
+          restored.handingOff = false
+          restored.landingPhase = UUID()
+          let rollbackPhase = restored.landingPhase
+          withAnimation(.smooth(duration: 0.18)) { interaction = restored } completion: {
+            guard let current = interaction, current.token == token, current.landingPhase == rollbackPhase else { return }
+            // Errors must release the gesture even if a concurrent update changed the task.
+            handoffLanding(current)
           }
         }
-        guard interaction?.token == token else { return }
-        var transaction = Transaction(); transaction.disablesAnimations = true
-        withTransaction(transaction) { interaction = nil }
       }
     }
     private func positionTimeline(_ proxy: ScrollViewProxy) {
@@ -642,6 +727,11 @@ private struct CalendarTaskInteraction {
     var grabPoint: CGPoint
     var translation: CGSize = .zero
     var settling = false
+    var projectedTask: TaskRecord?
+    var landingLayouts: [CalendarTaskLayout]?
+    var animationFinished = false
+    var handingOff = false
+    var landingPhase = UUID()
 }
 private struct CalendarInteractionShadow: View {
     var task: TaskRecord
@@ -704,9 +794,9 @@ private struct CalendarTaskBlock: View {
                 .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 3).padding(.vertical, min(5, geometry.size.height / 5)) }.clipped()
                 .contentShape(Rectangle()).onTapGesture(perform: open)
-                .gesture(drag(resizing: false), including: model.canEdit ? .all : .none)
+                .gesture(drag(resizing: false), including: model.canEdit && !task.completed ? .all : .none)
                 .overlay(alignment: .bottom) {
-                  if model.canEdit {
+                  if model.canEdit && !task.completed {
                     Capsule().fill(color.opacity(0.45)).frame(width: 24, height: geometry.size.height < 24 ? 2 : 3)
                       .frame(maxWidth: .infinity).padding(.vertical, geometry.size.height < 24 ? 1 : 4).contentShape(Rectangle())
                       .highPriorityGesture(drag(resizing: true)).accessibilityLabel("Изменить длительность")
@@ -718,7 +808,9 @@ private struct CalendarTaskBlock: View {
                     if task.recurrence != nil && !task.completed {
                       Button("Пропустить повторение", systemImage: "forward.end") { model.perform(.recurrenceAction(task.id, "skip")) }.disabled(!model.canEdit)
                     }
-                    Button("Убрать из календаря") { model.perform(.task(task.id, CalendarTaskNavigation.unschedule(task))) }.disabled(!model.canEdit)
+                    if !task.completed {
+                      Button("Убрать из календаря") { model.perform(.task(task.id, CalendarTaskNavigation.unschedule(task))) }.disabled(!model.canEdit)
+                    }
                 }
         }.onChange(of: tracking) { _, active in if !active { cancelled() } }
     }

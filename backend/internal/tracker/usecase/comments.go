@@ -103,7 +103,15 @@ func (u *UseCase) UpdateComment(ctx context.Context, scope *uuid.UUID, in *model
 }
 func (u *UseCase) DeleteComment(ctx context.Context, scope *uuid.UUID, id uuid.UUID) error {
 	return u.mutate(ctx, scope, func(ctx context.Context) error {
-		if _, err := u.GetComment(ctx, scope, id); err != nil {
+		comment, err := u.GetComment(ctx, scope, id)
+		if err != nil {
+			return err
+		}
+		task, err := u.GetTask(ctx, scope, comment.TaskID)
+		if err != nil {
+			return err
+		}
+		if err := models.ValidateTaskEditable(task); err != nil {
 			return err
 		}
 		affected, err := u.dependencies.Comments.SoftDeleteComment(ctx, models.DeleteCommentFilters{ID: &id, Scope: scope})
@@ -123,13 +131,24 @@ func (u *UseCase) validateComment(ctx context.Context, scope *uuid.UUID, value m
 	if err := models.ValidateCommentImageSizes(value.Images); err != nil {
 		return err
 	}
-	_, err := u.GetTask(ctx, scope, value.TaskID)
-	return err
+	task, err := u.GetTask(ctx, scope, value.TaskID)
+	if err != nil {
+		return err
+	}
+	return models.ValidateTaskEditable(task)
 }
 
 func (u *UseCase) RestoreComment(ctx context.Context, scope *uuid.UUID, id uuid.UUID) (models.Comment, error) {
 	var result models.Comment
 	err := u.mutate(ctx, scope, func(ctx context.Context) error {
+		live, err := u.dependencies.Comments.GetComments(ctx, models.GetCommentsFilters{Scope: scope, ID: &id})
+		if err != nil {
+			return err
+		}
+		if len(live) > 0 {
+			result, err = u.GetComment(ctx, scope, id)
+			return err
+		}
 		if err := u.dependencies.Comments.RestoreComment(ctx, scope, id); err != nil {
 			return err
 		}

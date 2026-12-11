@@ -40,6 +40,15 @@ struct ProjectEditor: View {
       deadlineDate: presentation.input.deadlineDate, deadlineAt: presentation.input.deadlineAt,
       description: presentation.input.description)
   }
+  private var isReadOnly: Bool {
+    savedProjectID.flatMap { id in model.snapshot.tasks.first { $0.id == id }?.completed } == true
+  }
+  private func isPersistedCompleted(_ draft: ProjectTaskDraft) -> Bool {
+    draft.taskID.flatMap { id in model.snapshot.tasks.first { $0.id == id }?.completed } == true
+  }
+  private var completedChildIDs: Set<UUID> {
+    Set(drafts.compactMap { draft in isPersistedCompleted(draft) ? draft.taskID : nil })
+  }
   private var hasChanges: Bool {
     input != initial || drafts != originalChildren || notes != originalNotes
       || !quickTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -78,15 +87,21 @@ struct ProjectEditor: View {
           TextField("Название проекта", text: $input.title)
             .font(.system(size: 26, weight: .semibold, design: .rounded))
             .textFieldStyle(.plain).lineLimit(1...4).focused($titleFocused)
-            .onSubmit { titleFocused = false; quickFocused = true }
-          tagsMenu(selection: $input.tagIDs, placeholder: "# теги проекта")
-          deadlineFields
+            .submitLabel(.done).onSubmit { Task { await save() } }.disabled(isReadOnly)
+          tagsMenu(selection: $input.tagIDs, placeholder: "# теги проекта").disabled(isReadOnly)
+          deadlineFields.disabled(isReadOnly)
           notesSection
           VStack(alignment: .leading, spacing: 8) {
             Text("Ссылки").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            TaskLinksField(links: $links, draft: $urlDraft, onSave: { updated in
-              input.description = try updated.stored()
-            })
+            Group {
+              if isReadOnly { TaskReadOnlyLinks(links: links) }
+              else {
+                TaskLinksField(links: $links, draft: $urlDraft, onSave: { updated in
+                  guard !isReadOnly else { return }
+                  input.description = try updated.stored()
+                })
+              }
+            }
             .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
           }
           Divider().padding(.vertical, 3)
@@ -98,9 +113,10 @@ struct ProjectEditor: View {
           VStack(spacing: 7) {
             ForEach($drafts) { $draft in
               ProjectDraftRow(model: model, draft: $draft, planningTaskID: $planningTaskID,
-                edit: { editingDraft = ProjectDraftSelection(id: draft.id) },
+                readOnly: isReadOnly || isPersistedCompleted(draft), edit: { editingDraft = ProjectDraftSelection(id: draft.id) },
                 remove: { remove(draft.id) })
             }
+            if !isReadOnly {
             quickEntry
               .id(quickTarget)
               .background {
@@ -113,6 +129,7 @@ struct ProjectEditor: View {
                     }
                 }
               }
+            }
           }
           EditorFooter(message: errorMessage)
         }.padding(20)
@@ -130,30 +147,51 @@ struct ProjectEditor: View {
         Button("Закрыть", action: finishOutside).buttonStyle(.plain).foregroundStyle(.secondary)
           .keyboardShortcut(.cancelAction).disabled(saving)
         Spacer()
-        Button("Готово") { Task { await save() } }
-          .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
-          .disabled(saving || !model.canEdit || input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        if isReadOnly {
+          Button("Вернуть в работу") { Task { await projectAction(.complete) } }
+            .buttonStyle(.borderedProminent).disabled(saving || attachmentSaving || !model.canEdit)
+          Button("Удалить", role: .destructive) { Task { await projectAction(.delete) } }
+            .disabled(saving || attachmentSaving || !model.canEdit)
+        } else {
+          Button("Готово") { Task { await save() } }
+            .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
+            .disabled(saving || !model.canEdit || input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
       }.padding(16)
     }
     .modifier(TaskInspectorGlass())
     .onAppear { titleFocused = presentation.taskID == nil }
+    .onChange(of: isReadOnly) { _, readOnly in
+      if readOnly { reloadReadOnlyProject() }
+    }
+    .onChange(of: completedChildIDs) { previous, _ in
+      refreshCompletedDrafts(previouslyCompleted: previous)
+    }
     .onChange(of: input.tagIDs) { old, _ in refreshDraftTags(previousProjectTags: old) }
     .onChange(of: hasDeadline) { _, _ in updateDeadline() }
     .onChange(of: hasDeadlineTime) { _, _ in updateDeadline() }
     .onChange(of: deadline) { _, _ in updateDeadline() }
-    .sheet(item: $editingDraft) { selection in
+    .sheet(item: $editingDraft, onDismiss: { refreshCompletedDrafts() }) { selection in
       if let draft = drafts.first(where: { $0.id == selection.id }) {
-        TaskEditor(model: model, presentation: TaskPresentation(input: draft.input), draftSave: { value in
-          guard let index = drafts.firstIndex(where: { $0.id == selection.id }) else { throw TrackerError.notFound }
-          drafts[index].input = value
-        }, inheritedTagIDs: input.tagIDs, projectDeadline: deadlineInput)
+        if let taskID = draft.taskID, let task = model.snapshot.tasks.first(where: { $0.id == taskID }),
+          isReadOnly || task.completed {
+          TaskEditor(model: model, presentation: TaskPresentation(taskID: task.id, input: TaskInput(task)),
+            readOnly: isReadOnly)
+        } else {
+          TaskEditor(model: model, presentation: TaskPresentation(input: draft.input), draftSave: { value in
+            guard !isReadOnly, !isPersistedCompleted(draft) else { return }
+            guard let index = drafts.firstIndex(where: { $0.id == selection.id }) else { throw TrackerError.notFound }
+            drafts[index].input = value
+          }, inheritedTagIDs: input.tagIDs, projectDeadline: deadlineInput,
+            readOnly: isReadOnly || isPersistedCompleted(draft))
+        }
       }
     }
     .disabled(saving)
     .dismissOnOutsideClick(enabled: !saving && !attachmentSaving && editingDraft == nil && planningTaskID == nil, perform: finishOutside)
     .background {
       AppShortcutHandler(priority: 100, enabled: !saving && !attachmentSaving && editingDraft == nil && planningTaskID == nil,
-        handle: handleShortcut).allowsHitTesting(false)
+        submitDatePickerOnReturn: true, submitOnReturn: true, handle: handleShortcut).allowsHitTesting(false)
     }
     .interactiveDismissDisabled(saving || attachmentSaving)
     #if os(macOS)
@@ -199,6 +237,9 @@ struct ProjectEditor: View {
         if let legacyNote = links.legacyNote {
           Text(WebLinks.attributed(legacyNote)).font(.callout).textSelection(.enabled)
         }
+        if isReadOnly, let taskID = savedProjectID {
+          TaskReadOnlyNotes(model: model, taskID: taskID)
+        } else {
         ForEach($notes) { $note in
           VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top) {
@@ -226,10 +267,12 @@ struct ProjectEditor: View {
           Button(action: appendNote) { Label("Добавить заметку", systemImage: "plus.circle.fill") }
             .font(.caption).buttonStyle(.plain).foregroundStyle(Color.accent)
         }
+        }
       }.padding(12).background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
     }
   }
   private func writeProjectAttachments(_ noteID: UUID, projectID: UUID) async throws {
+    guard !isReadOnly else { return }
     guard let note = notes.first(where: { $0.id == noteID }) else { return }
     try await NoteAttachmentWriter.save(model: model, taskID: projectID, commentID: note.commentID,
       text: note.text, images: note.images) { saved in
@@ -241,6 +284,7 @@ struct ProjectEditor: View {
     }
   }
   private func saveProjectAttachments(_ noteID: UUID?) {
+    guard !isReadOnly else { return }
     let id: UUID
     if let noteID { id = noteID }
     else {
@@ -269,6 +313,7 @@ struct ProjectEditor: View {
     }
   }
   private func appendNote() {
+    guard !isReadOnly else { return }
     let text = noteDraft.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty || !noteDraftImages.isEmpty else { return }
     notes.append(ProjectNoteDraft(text: text, images: noteDraftImages))
@@ -276,6 +321,7 @@ struct ProjectEditor: View {
     noteDraftImages = []
   }
   private func updateDeadline() {
+    guard !isReadOnly else { return }
     input.deadlineDate = hasDeadline && !hasDeadlineTime ? DateOnly.string(deadline) : nil
     input.deadlineAt = hasDeadline && hasDeadlineTime ? deadline : nil
   }
@@ -287,8 +333,8 @@ struct ProjectEditor: View {
       Circle().strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [1.5, 2]))
         .foregroundStyle(.secondary.opacity(0.6)).frame(width: 17, height: 17).padding(.top, 2)
       VStack(alignment: .leading, spacing: 6) {
-        QuickTaskTitleInput(title: $quickTitle, focused: $quickFocused, submit: appendQuickTask)
-          .submitLabel(.next)
+        QuickTaskTitleInput(title: $quickTitle, focused: $quickFocused, submit: { Task { await save() } })
+          .submitLabel(.done)
           .fixedSize(horizontal: false, vertical: true)
           .accessibilityLabel("Новая задача проекта")
         if quickFocused || !quickTitle.isEmpty {
@@ -319,16 +365,19 @@ struct ProjectEditor: View {
       if selection.wrappedValue.isEmpty && inherited.isEmpty { Text(placeholder).foregroundStyle(.secondary) }
       else { TaskTagStyle.label(model.snapshot.tags.filter { selection.wrappedValue.contains($0.id) || inherited.contains($0.id) }) }
     }.font(.caption).menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true)
+      .boundedTaskSelectionMenu(.tags, titles: model.snapshot.tags.map(\.name))
   }
   private func refreshDraftTags(previousProjectTags: [UUID]) {
+    guard !isReadOnly else { return }
     for index in drafts.indices {
+      guard !isPersistedCompleted(drafts[index]) else { continue }
       let own = drafts[index].input.ownTagIDs ?? drafts[index].input.tagIDs.filter { !previousProjectTags.contains($0) }
       drafts[index].input = TaskTagInheritance.applying(drafts[index].input, own: own, inherited: input.tagIDs)
     }
   }
   private func appendQuickTask() {
     let title = quickTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !saving, !title.isEmpty else { return }
+    guard !isReadOnly, !saving, !title.isEmpty else { return }
     drafts.append(ProjectTaskDraft(input: TaskDeadlineInheritance.constraining(TaskInput(title: title, tagIDs: TaskTagInheritance.union(quickTags, input.tagIDs), ownTagIDs: quickTags), to: deadlineInput, timeZone: model.snapshot.user.timeZone)))
     quickTitle = ""
     quickTags = []
@@ -336,49 +385,75 @@ struct ProjectEditor: View {
     errorMessage = nil
   }
   private func remove(_ id: UUID) {
+    guard !isReadOnly, let draft = drafts.first(where: { $0.id == id }), !isPersistedCompleted(draft) else { return }
     drafts.removeAll { $0.id == id }
     if planningTaskID == id { planningTaskID = nil }
+  }
+  private func refreshCompletedDrafts(previouslyCompleted: Set<UUID> = []) {
+    for index in drafts.indices {
+      guard let taskID = drafts[index].taskID,
+        let task = model.snapshot.tasks.first(where: { $0.id == taskID }),
+        task.completed || previouslyCompleted.contains(taskID) else { continue }
+      drafts[index] = ProjectTaskDraft(task)
+    }
+    drafts.removeAll { draft in
+      guard let taskID = draft.taskID else { return false }
+      return !model.snapshot.tasks.contains { $0.id == taskID }
+    }
+  }
+  private func reloadReadOnlyProject() {
+    guard let id = savedProjectID, let task = model.snapshot.tasks.first(where: { $0.id == id }) else { return }
+    input = ProjectInput(title: task.title, tagIDs: task.tagIDs, deadlineDate: task.deadlineDate,
+      deadlineAt: task.deadlineAt, description: task.description)
+    links = TaskLinks(stored: task.description)
+    hasDeadline = task.deadlineDate != nil || task.deadlineAt != nil
+    hasDeadlineTime = task.deadlineAt != nil
+    deadline = task.deadlineAt ?? task.deadlineDate.flatMap(DateOnly.parse) ?? .now
+    drafts = model.orderedTasks(model.snapshot.currentTasks.filter { $0.parentID == id }).map(ProjectTaskDraft.init)
+    quickTitle = ""; quickTags = []; quickFocused = false
+    noteDraft = ""; noteDraftImages = []; urlDraft = ""
+    editingDraft = nil; planningTaskID = nil
   }
   private func handleShortcut(_ shortcut: AppShortcut) -> Bool {
     switch shortcut {
     case .submit:
-      #if os(macOS)
-      if !NSEvent.modifierFlags.contains(.command) { appendQuickTask(); return true }
-      #endif
+      if isReadOnly { dismiss(); return true }
       Task { await save() }
     case .close: finishOutside()
     case .togglePlan, .unplan, .links: break
     case .complete, .delete, .project:
-      guard let id = savedProjectID, model.canEdit else { return true }
-      Task {
-        saving = true
-        defer { saving = false }
-        do {
-          try await model.groupedUndo {
-            if shortcut == .delete { try await model.deleteProjectAndWait(id) }
-            else {
-              try await persist()
-              if shortcut == .project { try await model.dissolveProjectAndWait(id) }
-              else {
-                let completed = model.snapshot.projects.first { $0.id == id }?.completed ?? false
-                try await model.mutate(.completed(id, !completed))
-              }
-            }
-          }
-          dismiss()
-        } catch { errorMessage = model.friendly(error) }
-      }
+      if isReadOnly && shortcut == .project { return true }
+      Task { await projectAction(shortcut) }
     default: return false
     }
     return true
   }
+  private func projectAction(_ shortcut: AppShortcut) async {
+    guard !saving, !attachmentSaving, let id = savedProjectID, model.canEdit else { return }
+    guard !isReadOnly || shortcut == .complete || shortcut == .delete else { return }
+    saving = true
+    defer { saving = false }
+    do {
+      try await model.groupedUndo {
+        if shortcut == .delete { try await model.deleteProjectAndWait(id) }
+        else if isReadOnly { try await model.mutate(.completed(id, false)) }
+        else {
+          try await persist()
+          if shortcut == .project { try await model.dissolveProjectAndWait(id) }
+          else { try await model.mutate(.completed(id, true)) }
+        }
+      }
+      dismiss()
+    } catch { errorMessage = model.friendly(error) }
+  }
   private func finishOutside() {
     guard !saving, !attachmentSaving, !NoteAttachmentInteraction.isActive, editingDraft == nil, planningTaskID == nil else { return }
-    if !hasChanges || (savedProjectID == nil && input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+    if isReadOnly || !hasChanges || (savedProjectID == nil && input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
       dismiss()
     } else { Task { await save() } }
   }
   private func persist() async throws {
+    guard !isReadOnly else { return }
     // Include a final unsubmitted row when the user clicks Done.
     let title = quickTitle.trimmingCharacters(in: .whitespacesAndNewlines)
     if !title.isEmpty {
@@ -392,6 +467,7 @@ struct ProjectEditor: View {
     urlDraft = ""
     updateDeadline()
     for index in drafts.indices {
+      guard !isPersistedCompleted(drafts[index]) else { continue }
       drafts[index].input = TaskDeadlineInheritance.constraining(drafts[index].input, to: deadlineInput, timeZone: model.snapshot.user.timeZone)
     }
     if notes != originalNotes && model.isOffline { throw SyncConnectionError.connectionRequired }
@@ -401,6 +477,7 @@ struct ProjectEditor: View {
     try TrackerRules.name(input.title.trimmingCharacters(in: .whitespacesAndNewlines))
     try TrackerRules.tags(input.tagIDs, in: model.snapshot)
     for draft in drafts {
+      guard !isPersistedCompleted(draft) else { continue }
       var value = draft.input
       value.parentID = nil
       try TrackerRules.validate(value, id: draft.taskID, in: model.snapshot)
@@ -410,12 +487,17 @@ struct ProjectEditor: View {
       savedProjectID = id
       let kept = Set(drafts.compactMap(\.taskID))
       for old in originalChildren where old.taskID.map({ !kept.contains($0) }) == true {
-        if let current = model.snapshot.tasks.first(where: { $0.id == old.taskID }), current.parentID == id {
+        if let current = model.snapshot.tasks.first(where: { $0.id == old.taskID }), !current.completed, current.parentID == id {
           var value = TaskInput(current); value.parentID = nil
           try await model.mutate(.task(current.id, value))
         }
       }
       for index in drafts.indices {
+        if let taskID = drafts[index].taskID,
+          let existing = model.snapshot.tasks.first(where: { $0.id == taskID }), existing.completed {
+          drafts[index] = ProjectTaskDraft(existing)
+          continue
+        }
         var value = drafts[index].input
         value.parentID = id
         let task: TaskRecord
@@ -453,6 +535,7 @@ struct ProjectEditor: View {
   }
   private func save() async {
     guard !saving, !attachmentSaving else { return }
+    if isReadOnly || !hasChanges { dismiss(); return }
     saving = true
     defer { saving = false }
     do {

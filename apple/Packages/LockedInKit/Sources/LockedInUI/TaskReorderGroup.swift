@@ -11,6 +11,7 @@ struct TaskReorderGroup: View {
   var reorderEnabled = true
   var restrictedMenu = false
   var newestCompletedFirst = false
+  var showsCompletionDates = false
   var destinationListID: UUID? = nil
   private var previewTasks: [TaskRecord] {
     var result = tasks
@@ -27,7 +28,6 @@ struct TaskReorderGroup: View {
     if newestCompletedFirst {
       return records.sorted {
         if $0.updatedAt != $1.updatedAt { return $0.updatedAt > $1.updatedAt }
-        if $0.createdAt != $1.createdAt { return $0.createdAt > $1.createdAt }
         return $0.id.uuidString < $1.id.uuidString
       }
     }
@@ -42,11 +42,7 @@ struct TaskReorderGroup: View {
   var body: some View {
     ForEach(previewTasks) { task in
       Group {
-        if let project = model.snapshot.projects.first(where: { $0.id == task.id }) {
-          ProjectCardHeader(model: model, project: project)
-        } else {
-          TaskRow(model: model, task: task, open: { open(task) }, restrictedMenu: restrictedMenu)
-        }
+        card(for: task)
       }
         .transition(.asymmetric(insertion: .opacity,
           removal: .scale(scale: 0.88).combined(with: .opacity)))
@@ -60,5 +56,12 @@ struct TaskReorderGroup: View {
           session: session, listDrop: listDrop, enabled: reorderEnabled && !task.completed))
     }
     .animation(.snappy(duration: 0.12, extraBounce: 0), value: ids)
+  }
+  @ViewBuilder private func card(for task: TaskRecord) -> some View {
+    if let project = model.snapshot.projects.first(where: { $0.id == task.id }) {
+      ProjectCardHeader(model: model, project: project, showsCompletionDate: showsCompletionDates)
+    } else {
+      TaskRow(model: model, task: task, open: { open(task) }, restrictedMenu: restrictedMenu, showsCompletionDate: showsCompletionDates)
+    }
   }
 }

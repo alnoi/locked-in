@@ -24,6 +24,12 @@ func ValidateColor(value *string) error {
 	}
 	return nil
 }
+func ValidateTaskEditable(task Task) error {
+	if task.Completed {
+		return apperr.ErrTaskCompletedReadOnly()
+	}
+	return nil
+}
 func ValidateTask(task Task) error {
 	mode, err := ParseReminderMode(string(task.ReminderMode))
 	if err != nil {

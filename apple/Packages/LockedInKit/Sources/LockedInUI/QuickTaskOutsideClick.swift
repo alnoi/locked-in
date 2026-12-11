@@ -19,7 +19,7 @@ import SwiftUI
     @MainActor final class Coordinator {
       var outside: (() -> Void)?
       private var monitor: Any?
-      private var resignation: NSObjectProtocol?
+      private var outsideMonitor: Any?
       func watch(_ anchor: NSView, enabled: Bool, includeSheetParent: Bool, checkViewBounds: Bool) {
         guard enabled else {
           stop()
@@ -47,11 +47,12 @@ import SwiftUI
           }
           return event
         }
-        resignation = NotificationCenter.default.addObserver(
-          forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in
+        outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
+          [weak self, weak anchor] event in
           MainActor.assumeIsolated {
-            guard !NoteAttachmentInteraction.isActive else { return }; self?.outside?()
+            guard !NoteAttachmentInteraction.isActive, let window = anchor?.window,
+              MacOutsideClickPolicy.shouldDismiss(event, window: window) else { return }
+            self?.outside?()
           }
         }
       }
@@ -60,9 +61,9 @@ import SwiftUI
           NSEvent.removeMonitor(monitor)
           self.monitor = nil
         }
-        if let resignation {
-          NotificationCenter.default.removeObserver(resignation)
-          self.resignation = nil
+        if let outsideMonitor {
+          NSEvent.removeMonitor(outsideMonitor)
+          self.outsideMonitor = nil
         }
       }
     }

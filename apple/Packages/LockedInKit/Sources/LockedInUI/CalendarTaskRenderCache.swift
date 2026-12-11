@@ -12,7 +12,7 @@ final class CalendarTaskRenderData {
   init(tasks: [TaskRecord], ordered: [TaskRecord], currentIDs: Set<UUID>, showCompleted: Bool, calendar: Calendar) {
     self.tasks = tasks
     self.calendar = calendar
-    unplanned = ordered.filter { !$0.hasPlanning && currentIDs.contains($0.id) && (showCompleted || !$0.completed) }
+    unplanned = ordered.filter { !$0.completed && !$0.hasPlanning && currentIDs.contains($0.id) }
     for task in ordered {
       if task.plannedDate != nil, let date = task.plannedDay(calendar: calendar) {
         allDayByDate[date, default: []].append(task)

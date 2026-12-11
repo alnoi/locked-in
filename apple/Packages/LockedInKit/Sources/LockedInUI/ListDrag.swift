@@ -212,9 +212,10 @@ struct TaskPlacementDropDelegate: DropDelegate {
 
   private func placement(_ info: DropInfo) -> BoardReorderSession.Placement? {
     guard let source = session.source, source != target.id,
-      let moving = model.snapshot.tasks.first(where: { $0.id == source }) else { return nil }
+      let moving = model.snapshot.tasks.first(where: { $0.id == source }), !moving.completed else { return nil }
     let hasChildren = TaskProjects.isProject(moving, in: model.snapshot.tasks)
     let intoProject = projectHeader && !hasChildren && info.location.y > 12
+    guard !intoProject || !target.completed else { return nil }
     let parent = intoProject ? target.id : moving.parentID
     guard parent != source, !(hasChildren && parent != nil) else { return nil }
     return .init(parentID: parent,
@@ -243,7 +244,9 @@ struct TaskPlacementDropDelegate: DropDelegate {
     guard let source = session.source else { return listDrop?.performDrop(info: info) ?? false }
     // Dropping on the displaced source keeps the preview's destination.
     guard let value = session.placement ?? placement(info),
-      let task = model.snapshot.tasks.first(where: { $0.id == source }) else { return false }
+      let task = model.snapshot.tasks.first(where: { $0.id == source }), !task.completed else { return false }
+    if let parentID = value.parentID, parentID != task.parentID,
+      model.snapshot.tasks.first(where: { $0.id == parentID })?.completed == true { return false }
     var order = session.order.filter { $0 != source }
     if let index = order.firstIndex(of: value.target) {
       order.insert(source, at: index + (value.after ? 1 : 0))

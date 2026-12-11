@@ -29,7 +29,7 @@ public enum TaskDeadlineInheritance {
   }
   public static func refresh(_ tasks: inout [TaskRecord], timeZone: String, projectID: UUID? = nil) {
     let parents = Dictionary(uniqueKeysWithValues: tasks.filter { $0.parentID == nil }.map { ($0.id, TaskInput($0)) })
-    for index in tasks.indices where projectID == nil || tasks[index].parentID == projectID {
+    for index in tasks.indices where !tasks[index].completed && (projectID == nil || tasks[index].parentID == projectID) {
       guard let parentID = tasks[index].parentID, let parent = parents[parentID] else { continue }
       let value = constraining(TaskInput(tasks[index]), to: parent, timeZone: timeZone)
       tasks[index].deadlineDate = value.deadlineDate

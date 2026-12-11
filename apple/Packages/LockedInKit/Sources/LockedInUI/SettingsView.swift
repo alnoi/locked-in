@@ -9,6 +9,8 @@ struct SettingsView: View {
   @AppStorage(AppTheme.preferenceKey) private var savedTheme: AppTheme = .system
   @AppStorage(AppAccent.preferenceKey) private var savedAccent: AppAccent = .violet
   @State private var section = SettingsSection.general
+  @State private var scriptRunDetails: CustomScriptRunReport?
+  @State private var showScriptManual = false
   @State private var theme: AppTheme
   @State private var accent: AppAccent
   @State private var workdayStart: Date
@@ -66,9 +68,15 @@ struct SettingsView: View {
       footer
     }
     .background(.regularMaterial)
+    .overlay(alignment: .bottom) {
+      CustomScriptStatusBanner(model: model) { scriptRunDetails = $0 }
+        .padding(.horizontal, 20).padding(.bottom, 72)
+    }
+    .sheet(item: $scriptRunDetails) { CustomScriptRunDetails(report: $0) }
+    .sheet(isPresented: $showScriptManual) { CustomScriptManual() }
     .interactiveDismissDisabled(busy)
-    .dismissOnOutsideClick(enabled: !busy && !model.isMutating)
-    .submitOnEnter(enabled: !busy && !model.isMutating) { Task { await saveSettings() } }
+    .dismissOnOutsideClick(enabled: !busy && !model.isMutating && !showScriptManual)
+    .submitOnEnter(enabled: !busy && !model.isMutating && !showScriptManual) { Task { await saveSettings() } }
     #if os(macOS)
     .frame(width: 760, height: 650)
     #endif
@@ -111,13 +119,22 @@ struct SettingsView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 24) {
         VStack(alignment: .leading, spacing: 6) {
-          Text(section.title).font(.system(size: 25, weight: .bold))
+          HStack {
+            Text(section.title).font(.system(size: 25, weight: .bold))
+            Spacer(minLength: 12)
+            if section == .extensions {
+              Button("Мануал", systemImage: "book.closed") { showScriptManual = true }
+                .font(.system(size: 14, weight: .semibold))
+                .buttonStyle(.borderedProminent).controlSize(.large)
+            }
+          }
           Text(section.subtitle).font(.system(size: 13)).foregroundStyle(.secondary)
         }.padding(.bottom, 2)
         Group {
           switch section {
           case .general: generalSettings
           case .notifications: notificationSettings
+          case .extensions: CustomScriptsSettings(model: model)
           case .shortcuts: ShortcutGuide()
           case .connection: connectionSettings
           }

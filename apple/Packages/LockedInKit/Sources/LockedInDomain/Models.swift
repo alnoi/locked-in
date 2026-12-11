@@ -16,12 +16,14 @@ public struct TaskRecord: Codable, Identifiable, Hashable, Sendable {
   public var reminderMode: ReminderMode?
   public var reminderMinutesBefore: Int?
   public var completed: Bool
+  public var completedAt: Date?
   public var tagIDs: [UUID]
   public var ownTagIDs: [UUID]?
   public var createdAt: Date
   public var updatedAt: Date
 
-  public init(id: UUID = UUID(), input: TaskInput, completed: Bool = false, createdAt: Date = .now)
+  public init(id: UUID = UUID(), input: TaskInput, completed: Bool = false, createdAt: Date = .now,
+    completedAt: Date? = nil)
   {
     self.id = id
     title = input.title
@@ -37,10 +39,20 @@ public struct TaskRecord: Codable, Identifiable, Hashable, Sendable {
     reminderMode = input.reminderMode
     reminderMinutesBefore = input.reminderMinutesBefore
     self.completed = completed
+    self.completedAt = completed ? completedAt : nil
     tagIDs = input.tagIDs
     ownTagIDs = input.ownTagIDs ?? (input.parentID == nil ? input.tagIDs : nil)
     self.createdAt = createdAt
     updatedAt = .now
+  }
+  public mutating func setCompleted(_ value: Bool, at: Date = .now) {
+    // Repeated completion keeps the original event, including unknown dates in old archives.
+    let completionTime = value ? (completed ? completedAt ?? recurrence?.completedAt : at) : nil
+    completed = value
+    completedAt = completionTime
+    updatedAt = at
+    recurrence?.completedAt = completionTime
+    if value { recurrence?.skipped = false }
   }
   public var plannedEnd: Date? {
     plannedAt.map { $0.addingTimeInterval(Double(durationMinutes ?? 0) * 60) }

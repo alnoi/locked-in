@@ -58,6 +58,7 @@ struct QuickTaskCard: View {
                 }
               }.font(.caption).lineLimit(2)
             }.font(.caption).menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true)
+              .boundedTaskSelectionMenu(.tags, titles: model.snapshot.tags.map(\.name))
             Spacer(minLength: 0)
             Button {
               Task { await save(draft, keepFocus: true) }

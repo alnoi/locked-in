@@ -71,14 +71,18 @@ struct ProfileStatisticsView: View {
     }.padding(15).background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 15))
   }
   private func creationChart(_ stats: ProfileStatistics) -> some View {
-    VStack(alignment: .leading, spacing: 14) {
+    let labels = Dictionary(uniqueKeysWithValues: stats.buckets.map { bucket in
+      (DateOnly.string(bucket.start), bucket.start.formatted(period == .year
+        ? .dateTime.month(.abbreviated) : .dateTime.day().month(.abbreviated)))
+    })
+    return VStack(alignment: .leading, spacing: 14) {
       HStack {
         Text("Новые задачи").font(.system(size: 13, weight: .semibold))
         Spacer()
         Text(period == .week ? "По дням" : period == .month ? "По неделям" : "По месяцам").font(.caption).foregroundStyle(.secondary)
       }
       Chart(stats.buckets) { bucket in
-        BarMark(x: .value("Начало периода", bucket.start.formatted(period == .year ? .dateTime.month(.abbreviated).year(.twoDigits) : .dateTime.day().month(.abbreviated))),
+        BarMark(x: .value("Начало периода", DateOnly.string(bucket.start)),
           y: .value("Создано задач", bucket.created), width: .ratio(0.45))
           .foregroundStyle(Color.accent.gradient).cornerRadius(5)
           .annotation(position: .top) {
@@ -88,7 +92,15 @@ struct ProfileStatisticsView: View {
           .accessibilityLabel("С \(bucket.start.formatted(date: .abbreviated, time: .omitted))")
           .accessibilityValue("Создано задач: \(bucket.created)")
       }.chartYScale(domain: 0...max(1, (stats.buckets.map(\.created).max() ?? 0) + 1))
-        .chartYAxis(.hidden).chartXAxis { AxisMarks { _ in AxisValueLabel() } }
+        .chartYAxis(.hidden).chartXAxis {
+          AxisMarks { value in
+            AxisValueLabel {
+              if let key = value.as(String.self), let label = labels[key] {
+                Text(label).font(.caption2).lineLimit(1)
+              }
+            }
+          }
+        }
         .frame(height: 112)
     }.padding(16).background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 15))
   }

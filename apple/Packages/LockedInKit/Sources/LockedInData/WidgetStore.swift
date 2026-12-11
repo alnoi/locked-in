@@ -88,7 +88,7 @@ public struct WidgetStore: Sendable {
     for command in try commands(sourceKey: value.sourceKey) {
       guard let index = value.tasks.firstIndex(where: { $0.id == command.taskID }) else { continue }
       if let ack = command.acknowledgedTask, value.tasks[index].updatedAt > ack.updatedAt { continue }
-      value.tasks[index].completed = true
+      value.tasks[index].setCompleted(true, at: command.acknowledgedTask?.completedAt ?? command.createdAt)
     }
     value.tasks = TaskProjects.taskRecords(in: value.tasks)
     return value

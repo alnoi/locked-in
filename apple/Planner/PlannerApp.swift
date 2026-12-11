@@ -1,12 +1,22 @@
 import AppIntents
 import LockedInWidgetUI
 import LockedInUI
+import LockedInData
 import SwiftUI
 #if os(iOS)
 import UserNotifications
 #endif
 
 @main
+struct PlannerEntryPoint {
+  static func main() {
+    #if os(macOS)
+    if CustomScriptRunnerProcess.runIfRequested() { return }
+    #endif
+    PlannerApp.main()
+  }
+}
+
 struct PlannerApp: App {
   @AppStorage(AppTheme.preferenceKey) private var theme: AppTheme = .system
   @State private var model = AppModel(legacySource: LegacyStore.read)

@@ -8,7 +8,7 @@ enum ServerFailureMapper {
     "invalid_attachment": 400, "validation_error": 400, "invalid_username": 400, "invalid_password": 400,
     "invalid_avatar": 400, "invalid_time_zone": 400, "invalid_credentials": 401,
     "user_not_found": 401, "wrong_password": 401, "unauthorized": 401, "forbidden": 403, "not_found": 404, "method_not_allowed": 405,
-    "conflict": 409, "username_taken": 409, "rate_limited": 429,
+    "conflict": 409, "task_completed_readonly": 409, "username_taken": 409, "rate_limited": 429,
     "internal_error": 500, "server_unavailable": 503,
   ]
   static func error(status: Int, data: Data, operation: Operation) -> Error {
@@ -35,6 +35,7 @@ enum ServerFailureMapper {
     case 404: return TrackerError.notFound
     case 405: return RequestFailure.unsupportedAction
     case 409:
+      if code == "task_completed_readonly" { return TrackerError.conflict("Завершённую задачу нельзя изменять. Сначала верни её в работу.") }
       if code == "username_taken" || operation == .registration { return AuthenticationError.usernameTaken }
       return TrackerError.conflict("Есть связанные задачи, списки или теги. Сначала перенеси их или убери связь.")
     case 429: return AuthenticationError.rateLimited

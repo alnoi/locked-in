@@ -11,6 +11,7 @@ struct TaskEditor: View {
   private let projectDeadlineOverride: TaskInput?
   private let originalRecurrence: TaskRecurrence?
   private let draftSave: ((TaskInput) throws -> Void)?
+  private let readOnlyOverride: Bool
   @Environment(\.dismiss) private var presentationDismiss
   @Environment(\.openURL) private var openURL
   @State private var reminderMode: ReminderMode
@@ -49,7 +50,7 @@ struct TaskEditor: View {
   @State private var commentImages: [NoteImage] = []
   @State private var editingCommentID: UUID?
   @FocusState private var titleFocused: Bool
-  init(model: AppModel, presentation: TaskPresentation, saveOnOutside: Bool = false, close: (() -> Void)? = nil, draftSave: ((TaskInput) throws -> Void)? = nil, inheritedTagIDs: [UUID]? = nil, projectDeadline: TaskInput? = nil) {
+  init(model: AppModel, presentation: TaskPresentation, saveOnOutside: Bool = false, close: (() -> Void)? = nil, draftSave: ((TaskInput) throws -> Void)? = nil, inheritedTagIDs: [UUID]? = nil, projectDeadline: TaskInput? = nil, readOnly: Bool = false) {
     originalRecurrence = presentation.taskID.flatMap { id in model.snapshot.tasks.first { $0.id == id }?.recurrence }
     _recurrenceRule = State(initialValue: presentation.taskID.flatMap { id in model.snapshot.tasks.first { $0.id == id }?.recurrence?.rule })
     self.model = model
@@ -57,6 +58,7 @@ struct TaskEditor: View {
     self.close = close
     self.saveOnOutside = saveOnOutside
     self.draftSave = draftSave
+    self.readOnlyOverride = readOnly
     self.inheritedTagsOverride = inheritedTagIDs
     self.projectDeadlineOverride = projectDeadline
     _reminderMinutesBefore = State(initialValue: presentation.input.reminderMinutesBefore ?? 0)
@@ -99,7 +101,7 @@ struct TaskEditor: View {
               .font(.system(size: 23, weight: .semibold, design: .rounded)).lineLimit(1...4)
               .textFieldStyle(.plain).focused($titleFocused).accessibilityIdentifier("task-title")
               .submitLabel(.done).onSubmit { Task { await save() } }
-              .padding(14)
+              .padding(14).disabled(isReadOnly)
           }
           if let taskID = presentation.taskID { comments(taskID) }
           inspectorSection("Организация") {
@@ -128,6 +130,7 @@ struct TaskEditor: View {
                   .foregroundStyle(.secondary)
               }
               .menuStyle(.borderlessButton).fixedSize()
+              .boundedTaskSelectionMenu(.tags, titles: model.snapshot.tags.map(\.name))
             }
             if !input.tagIDs.isEmpty {
               Text(
@@ -142,16 +145,14 @@ struct TaskEditor: View {
               inspectorRow("Проект", symbol: "square.stack") {
                 Picker("Проект", selection: $input.parentID) {
                   Text("Без проекта").tag(UUID?.none)
-                  ForEach(
-                    model.snapshot.tasks.filter { candidate in
-                      candidate.parentID == nil && candidate.id != presentation.taskID
-                        && (candidate.isProject == true || model.snapshot.tasks.contains { $0.parentID == candidate.id })
-                    }
-                  ) { Text($0.title).tag(Optional($0.id)) }
+                  ForEach(projectChoices) { project in
+                    Text(project.title).tag(Optional(project.id)).disabled(project.completed)
+                  }
                 }.labelsHidden().frame(maxWidth: 175, alignment: .trailing)
+                  .boundedTaskSelectionMenu(.projects, titles: ["Без проекта"] + projectChoices.map(\.title))
               }
             }
-          }
+          }.disabled(isReadOnly)
           inspectorSection("Планирование") {
             inspectorRow("В календаре", symbol: "calendar.badge.clock") {
               Toggle("В календаре", isOn: $hasPlan).labelsHidden().toggleStyle(.switch).controlSize(
@@ -169,7 +170,7 @@ struct TaskEditor: View {
               Toggle("Длительность", isOn: $hasDuration).labelsHidden().toggleStyle(.switch)
                 .controlSize(.small)
             }
-          }
+          }.disabled(isReadOnly)
           inspectorSection("Дедлайн") {
             inspectorRow("Дедлайн", symbol: "calendar") {
               Toggle("Дедлайн", isOn: $hasDeadline).labelsHidden().toggleStyle(.switch).controlSize(.small)
@@ -179,18 +180,24 @@ struct TaskEditor: View {
             groupDivider
             inspectorRow("Напоминание", symbol: reminderMode.symbol) { reminderControls }
             reminderFeedback.padding(.horizontal, 14)
-          }
+          }.disabled(isReadOnly)
           if draftSave == nil && input.isProject != true {
             inspectorSection("Повторение") {
               RecurrenceFields(rule: $recurrenceRule, startDate: recurrenceStartDate,
                 timeZone: model.snapshot.user.timeZone)
-                .disabled(presentation.taskID.flatMap { id in model.snapshot.tasks.first { $0.id == id }?.completed } == true)
+                .disabled(isReadOnly)
             }
           }
           inspectorSection("Ссылки") {
-            TaskLinksField(links: $links, draft: $urlDraft, focusRequest: urlFocusRequest, onSave: persistLinks, onSubmit: { Task { await save() } })
+            if isReadOnly { TaskReadOnlyLinks(links: links) }
+            else { TaskLinksField(links: $links, draft: $urlDraft, focusRequest: urlFocusRequest, onSave: persistLinks, onSubmit: { Task { await save() } }) }
           }.id("task-links")
-          if presentation.taskID != nil {
+          if isCompleted {
+            Button("Вернуть в работу") { Task { await taskAction(.complete) } }
+              .buttonStyle(.plain).font(.subheadline).padding(.horizontal, 12)
+              .disabled(!model.canEdit || saving || noteSaving || attachmentSaving)
+          }
+          if presentation.taskID != nil && (!readOnlyOverride || isCompleted) {
             Button("Удалить задачу", role: .destructive) { confirmDelete = true }
               .buttonStyle(.plain).font(.subheadline).padding(.horizontal, 12)
           }
@@ -202,21 +209,30 @@ struct TaskEditor: View {
       }
       Divider().opacity(0.5)
       HStack {
-        Button("Отмена") { dismissEditor() }.buttonStyle(.plain).foregroundStyle(.secondary)
+        Button(isReadOnly ? "Закрыть" : "Отмена") { dismissEditor() }.buttonStyle(.plain).foregroundStyle(.secondary)
           .disabled(
             model.isMutating)
         Spacer()
-        Button(isCreating ? "Создать" : "Сохранить") { Task { await save() } }
-          .buttonStyle(.borderedProminent).controlSize(.small)
-          .disabled(
-            !model.canEdit || requestingPermission || saving || noteSaving || attachmentSaving || deadlineExceedsProject
-              || input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-          )
-          .keyboardShortcut(.return, modifiers: .command)
+        if !isReadOnly {
+          Button(isCreating ? "Создать" : "Сохранить") { Task { await save() } }
+            .buttonStyle(.borderedProminent).controlSize(.small)
+            .disabled(
+              !model.canEdit || requestingPermission || saving || noteSaving || attachmentSaving || deadlineExceedsProject
+                || input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            )
+            .keyboardShortcut(.return, modifiers: .command)
+        }
       }.padding(14)
     }
     .modifier(TaskInspectorGlass())
     .onChange(of: model.undoRevision) { _, _ in reloadAfterUndo() }
+    .onChange(of: isReadOnly) { _, readOnly in
+      if readOnly {
+        reloadAfterUndo(force: true)
+        comment = ""; commentImages = []; editingCommentID = nil
+        showDeadlineTime = false; showPlanningTime = false; showRecurrenceScope = false
+      }
+    }
     .onChange(of: hasDeadline) { _, enabled in if !enabled { hasDeadlineTime = false } }
     .onChange(of: hasPlan) { _, enabled in if !enabled && hasPlanTime { removePlanningTime() } }
     .onChange(of: recurrenceStartDate) { _, date in if date == nil { recurrenceRule = nil; if !hasDeadline { reminderMode = .none } } }
@@ -246,6 +262,7 @@ struct TaskEditor: View {
     }
     .onAppear { titleFocused = isCreating }
     .onChange(of: inheritedTags) { _, tags in
+      guard !isReadOnly else { return }
       input = TaskTagInheritance.applying(input, own: input.ownTagIDs ?? [], inherited: tags)
     }
     #if os(macOS)
@@ -268,7 +285,8 @@ struct TaskEditor: View {
   }
   private func finishOutside() {
     guard !saving, !noteSaving, !attachmentSaving, !NoteAttachmentInteraction.isActive, !requestingPermission, !confirmDelete else { return }
-    if isCreating { finishCreation() }
+    if isReadOnly { dismissEditor() }
+    else if isCreating { finishCreation() }
     else { Task { await save(onlyIfChanged: true) } }
   }
   private func finishCreation() {
@@ -283,6 +301,11 @@ struct TaskEditor: View {
     if let close { close() } else { presentationDismiss() }
   }
   private var isCreating: Bool { presentation.taskID == nil && draftSave == nil }
+  private var currentTask: TaskRecord? {
+    presentation.taskID.flatMap { id in model.snapshot.tasks.first { $0.id == id } }
+  }
+  private var isCompleted: Bool { currentTask?.completed == true }
+  private var isReadOnly: Bool { readOnlyOverride || isCompleted }
   private var groupDivider: some View {
     Divider().padding(.leading, 46).padding(.trailing, 14).opacity(0.6)
   }
@@ -506,10 +529,18 @@ struct TaskEditor: View {
   private var inheritedTags: [UUID] {
     inheritedTagsOverride ?? input.parentID.flatMap { id in model.snapshot.tasks.first { $0.id == id }?.tagIDs } ?? []
   }
+  private var projectChoices: [TaskRecord] {
+    model.snapshot.tasks.filter { candidate in
+      candidate.parentID == nil && candidate.id != presentation.taskID
+        && (!candidate.completed || candidate.id == input.parentID)
+        && (candidate.isProject == true || model.snapshot.tasks.contains { $0.parentID == candidate.id })
+    }
+  }
   private var hasChildren: Bool {
     presentation.taskID.map { id in model.snapshot.tasks.contains { $0.parentID == id } } ?? false
   }
   private func persistLinks(_ updated: TaskLinks) async throws {
+    guard !isReadOnly else { return }
     guard let id = presentation.taskID else { return }
     guard let task = model.snapshot.tasks.first(where: { $0.id == id }) else { throw TrackerError.notFound }
     var value = TaskInput(task)
@@ -553,6 +584,7 @@ struct TaskEditor: View {
     return TaskDeadlineInheritance.resolving(value, in: model.snapshot)
   }
   private func persistTask(onlyIfChanged: Bool) async throws {
+    guard !isReadOnly else { return }
     let value = try taskValue()
     let changed = try TaskEditorChanges.hasChanges(value, from: savedInput)
     if !onlyIfChanged || isCreating || changed {
@@ -583,6 +615,7 @@ struct TaskEditor: View {
       do { try await model.alertScheduler.prepare(reminderMode) } catch {
         permissionWarning = model.friendly(error)
       }
+      guard !isReadOnly else { return }
       try await model.mutate(.task(presentation.taskID, value))
       savedInput = value
       if let permissionWarning { model.reminderWarning = permissionWarning }
@@ -603,8 +636,9 @@ struct TaskEditor: View {
       dismissEditor()
     } catch { errorMessage = UserFacingErrors.message(error) }
   }
-  private func save(onlyIfChanged: Bool = false) async {
+  private func save(onlyIfChanged: Bool = true) async {
     guard !saving, !noteSaving, !attachmentSaving else { return }
+    if isReadOnly { dismissEditor(); return }
     if originalRecurrence != nil, recurrenceRule != nil, recurrenceScope == nil,
       presentation.taskID.flatMap({ id in model.snapshot.tasks.first { $0.id == id }?.completed }) != true {
       do {
@@ -621,14 +655,14 @@ struct TaskEditor: View {
       dismissEditor()
     } catch { errorMessage = UserFacingErrors.message(error) }
   }
-  private func reloadAfterUndo() {
+  private func reloadAfterUndo(force: Bool = false) {
     guard let id = presentation.taskID else { return }
     guard let task = model.snapshot.tasks.first(where: { $0.id == id }) else {
       dismissEditor()
       return
     }
     let value = TaskInput(task)
-    guard value != savedInput else { return }
+    guard force || value != savedInput else { return }
     input = value
     savedInput = value
     links = TaskLinks(stored: value.description)
@@ -644,6 +678,13 @@ struct TaskEditor: View {
     reminderMinutesBefore = value.reminderMinutesBefore ?? 0
   }
   private func handleShortcut(_ shortcut: AppShortcut) -> Bool {
+    if isReadOnly {
+      switch shortcut {
+      case .submit, .close: dismissEditor(); return true
+      case .unplan, .project, .links: return true
+      default: break
+      }
+    }
     switch shortcut {
     case .submit:
       guard !input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
@@ -673,7 +714,7 @@ struct TaskEditor: View {
     saving = true
     defer { saving = false }
     do {
-      if !isCreating || !input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      if !isReadOnly && (!isCreating || !input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
         try await persistTask(onlyIfChanged: true)
       }
       dismissEditor()
@@ -681,15 +722,19 @@ struct TaskEditor: View {
     } catch { errorMessage = UserFacingErrors.message(error) }
   }
   private func taskAction(_ action: AppShortcut) async {
-    guard !saving, model.canEdit, let id = presentation.taskID else { return }
+    guard !saving, !noteSaving, !attachmentSaving, model.canEdit, let id = presentation.taskID else { return }
+    guard !readOnlyOverride || isCompleted else { return }
     saving = true
     defer { saving = false }
     do {
       switch action {
       case .complete:
-        try await model.groupedUndo {
-          try await persistTask(onlyIfChanged: true)
-          try await model.mutate(.completed(id, true))
+        if isCompleted { try await model.mutate(.completed(id, false)) }
+        else {
+          try await model.groupedUndo {
+            try await persistTask(onlyIfChanged: true)
+            try await model.mutate(.completed(id, true))
+          }
         }
         dismissEditor()
       case .delete:
@@ -697,6 +742,13 @@ struct TaskEditor: View {
         else { try await model.deleteProjectAndWait(id); dismissEditor() }
       case .unplan, .togglePlan:
         guard let task = model.snapshot.tasks.first(where: { $0.id == id }) else { throw TrackerError.notFound }
+        if isReadOnly {
+          if action == .togglePlan, let date = task.plannedAt ?? task.plannedDate.flatMap(DateOnly.parse) {
+            dismissEditor()
+            model.calendarFocus = CalendarTaskFocus(taskID: id, date: date)
+          }
+          return
+        }
         if action == .unplan || hasPlan {
           if task.hasPlanning {
             try await model.mutate(.task(id, CalendarTaskNavigation.unschedule(task)))
@@ -721,6 +773,7 @@ struct TaskEditor: View {
           model.calendarFocus = CalendarTaskFocus(taskID: id, date: date)
         }
       case .project:
+        guard !isReadOnly else { return }
         guard input.parentID == nil else { return }
         let isProject = input.isProject == true || model.snapshot.tasks.contains { $0.parentID == id }
         if isProject {
@@ -739,12 +792,14 @@ struct TaskEditor: View {
           reminderMinutesBefore = 0
           try await persistTask(onlyIfChanged: true)
           dismissEditor()
+          model.projectRevealRequest = ProjectFocus(projectID: id)
         }
       default: break
       }
     } catch { errorMessage = UserFacingErrors.message(error) }
   }
   private func writeDraftAttachments(_ taskID: UUID) async throws {
+    guard !isReadOnly else { return }
     try await NoteAttachmentWriter.save(model: model, taskID: taskID, commentID: editingCommentID,
       text: comment, images: commentImages) { saved in
       editingCommentID = saved?.id
@@ -753,7 +808,7 @@ struct TaskEditor: View {
     }
   }
   private func saveAttachmentsImmediately() {
-    guard presentation.taskID != nil else { return }
+    guard !isReadOnly, presentation.taskID != nil else { return }
     attachmentDirty = true
     guard !attachmentSaving else { return }
     attachmentBaseline = Set(model.snapshot.comments.map(\.id))
@@ -769,7 +824,7 @@ struct TaskEditor: View {
     }
   }
   private func removeSavedAttachment(_ imageID: UUID, from note: CommentRecord) {
-    guard !attachmentSaving, !noteSaving else { return }
+    guard !isReadOnly, !attachmentSaving, !noteSaving else { return }
     let interaction = NoteAttachmentInteraction(); interaction.begin()
     noteSaving = true
     Task {
@@ -782,7 +837,7 @@ struct TaskEditor: View {
   }
   private func saveNote(_ id: UUID) async {
     let text = comment.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !noteSaving, !attachmentSaving, (!text.isEmpty || !commentImages.isEmpty), model.canEditCollections else { return }
+    guard !isReadOnly, !noteSaving, !attachmentSaving, (!text.isEmpty || !commentImages.isEmpty), model.canEditCollections else { return }
     noteSaving = true
     defer { noteSaving = false }
     do {
@@ -803,22 +858,22 @@ struct TaskEditor: View {
       }
       ForEach(
         model.snapshot.comments.filter { item in
-          item.taskID == id && item.id != editingCommentID
+          item.taskID == id && (isReadOnly || (item.id != editingCommentID
             && !(attachmentSaving && editingCommentID == nil && !attachmentBaseline.contains(item.id))
-            && !item.images.contains { image in commentImages.contains { $0.id == image.id } }
+            && !item.images.contains { image in commentImages.contains { $0.id == image.id } }))
         }.sorted { $0.createdAt < $1.createdAt }
       ) { item in
         VStack(alignment: .leading, spacing: 8) {
           Text(WebLinks.attributed(item.text)).tint(Color.accent)
             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
-          NoteImageGallery(model: model, images: item.images, commentID: item.id) { imageID in
-            removeSavedAttachment(imageID, from: item)
-          }
+          NoteImageGallery(model: model, images: item.images, commentID: item.id,
+            remove: isReadOnly ? nil : { imageID in removeSavedAttachment(imageID, from: item) })
           HStack {
             Text(item.createdAt.formatted(.dateTime.day().month().hour().minute())).font(.caption)
               .foregroundStyle(.secondary)
             Spacer()
+            if !isReadOnly {
             Button("Изменить") {
               editingCommentID = item.id
               comment = item.text
@@ -827,9 +882,11 @@ struct TaskEditor: View {
             Button("Удалить", role: .destructive) { model.perform(.deleteComment(item.id)) }.font(
               .caption
             ).buttonStyle(.plain)
+            }
           }.disabled(!model.canEditCollections || noteSaving || attachmentSaving)
         }.padding(12)
       }
+      if !isReadOnly {
       VStack(alignment: .leading, spacing: 6) {
         NoteTextInput(text: $comment, submit: { Task { await save() } }, pastedImage: { image in
           do { commentImages = try NoteFileImport.appending(image, to: commentImages); saveAttachmentsImmediately() }
@@ -854,6 +911,7 @@ struct TaskEditor: View {
         }.disabled(
           !model.canEditCollections || noteSaving || attachmentSaving || (comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && commentImages.isEmpty))
       }.font(.caption).controlSize(.small).padding(.horizontal, 12).padding(.bottom, 8)
+      }
       }
     }
   }

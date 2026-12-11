@@ -24,6 +24,7 @@ type Task struct {
 	ReminderMode          ReminderMode
 	ReminderMinutesBefore int
 	Completed             bool
+	CompletedAt           *time.Time
 	OwnTagIDs             []uuid.UUID
 	TagIDs                []uuid.UUID
 	CreatedAt             time.Time

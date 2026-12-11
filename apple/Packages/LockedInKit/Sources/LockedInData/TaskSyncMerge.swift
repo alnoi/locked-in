@@ -26,7 +26,10 @@ enum TaskSyncMerge {
     preserve(\.reminderMinutesBefore)
     preserve(\.tagIDs)
     preserve(\.ownTagIDs)
-    preserve(\.completed)
+    if local.completed == base.completed && local.completedAt == base.completedAt {
+      result.completed = remote.completed
+      result.completedAt = remote.completedAt
+    }
     preserve(\.recurrence)
     result.createdAt = remote.createdAt
     return result

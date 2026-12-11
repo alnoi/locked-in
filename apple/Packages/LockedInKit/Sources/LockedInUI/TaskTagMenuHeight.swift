@@ -1,15 +1,47 @@
+import SwiftUI
+
+enum TaskSelectionMenuKind: String {
+  case tags = "Теги"
+  case projects = "Проекты"
+}
+
+extension View {
+  func boundedTaskSelectionMenu(_ kind: TaskSelectionMenuKind, titles: [String]) -> some View {
+    #if os(macOS)
+    modifier(TaskSelectionMenuRegistration(kind: kind, titles: titles))
+    #else
+    self
+    #endif
+  }
+}
+
 #if os(macOS)
 import AppKit
 import OSLog
 
-/// The surrounding menu remains native; only a long tag submenu gets a viewport.
+private enum TaskMenuLayout {
+  static let textInset: CGFloat = 24
+  static let trailingInset: CGFloat = 16
+}
+
+/// Native menus keep their items and actions; long tag/project choices get the same viewport.
 @MainActor
 enum TaskTagMenuHeight {
   private static let observer = Observer()
   static func install() { _ = observer }
+  static func register(_ id: UUID, kind: TaskSelectionMenuKind, titles: [String]) {
+    observer.rootMenus[id] = RootMenu(kind: kind, titles: titles)
+  }
+  static func unregister(_ id: UUID) { observer.rootMenus[id] = nil }
+
+  private struct RootMenu {
+    var kind: TaskSelectionMenuKind
+    var titles: [String]
+  }
 
   @MainActor
   private final class Observer: NSObject {
+    var rootMenus: [UUID: RootMenu] = [:]
     private var replacements: [Replacement] = []
     private weak var activeRoot: NSMenu?
     private var configuring = false
@@ -40,26 +72,46 @@ enum TaskTagMenuHeight {
       configure(root, root: root)
     }
     private func configure(_ menu: NSMenu, root: NSMenu) {
+      if menu === root {
+        if replacements.contains(where: { $0.isRoot && $0.root === root }) { return }
+        let items = menu.items.filter { !$0.isHidden && !$0.isSeparatorItem }
+        if items.count > 8, items.allSatisfy({ $0.submenu == nil }),
+          let registration = rootMenus.values.first(where: { $0.titles == items.map { $0.attributedTitle?.string ?? $0.title } }) {
+          let replacement = Replacement(source: menu, root: root, kind: registration.kind)
+          replacements.append(replacement)
+          replacement.install()
+          logger.debug("Configured scrolling root menu, items: \(items.count)")
+          return
+        }
+      }
       for item in menu.items {
         guard let source = item.submenu else { continue }
-        if (item.attributedTitle?.string ?? item.title) == "Добавить тег" {
+        let title = item.attributedTitle?.string ?? item.title
+        let kind: TaskSelectionMenuKind?
+        switch title {
+        case "Добавить тег": kind = .tags
+        case "Переместить в проект": kind = .projects
+        default: kind = nil
+        }
+        if let kind {
           guard !replacements.contains(where: { $0.parent === item }) else { continue }
           source.delegate?.menuNeedsUpdate?(source)
           source.update()
-          guard source.numberOfItems > 8 else { continue }
-          let replacement = Replacement(parent: item, source: source, root: root)
+          guard source.items.filter({ !$0.isHidden && !$0.isSeparatorItem }).count > 8 else { continue }
+          let replacement = Replacement(parent: item, source: source, root: root, kind: kind)
           replacements.append(replacement)
+          replacement.install()
           item.submenu = replacement.menu
-          logger.debug("Configured scrolling tag submenu, items: \(source.numberOfItems)")
+          logger.debug("Configured scrolling submenu, items: \(source.numberOfItems)")
         } else { configure(source, root: root) }
       }
     }
     @objc private func ended(_ notification: Notification) {
       guard let root = notification.object as? NSMenu, root.supermenu == nil else { return }
       if activeRoot === root { activeRoot = nil }
-      for replacement in replacements where replacement.root === root {
-        if replacement.parent?.submenu === replacement.menu { replacement.parent?.submenu = replacement.source }
-      }
+      configuring = true
+      defer { configuring = false }
+      for replacement in replacements where replacement.root === root { replacement.restore() }
       replacements.removeAll { $0.root == nil || $0.root === root }
     }
   }
@@ -70,25 +122,52 @@ enum TaskTagMenuHeight {
     let source: NSMenu
     let sourceDelegate: (any NSMenuDelegate)?
     let menu: NSMenu
-    init(parent: NSMenuItem, source: NSMenu, root: NSMenu) {
-      self.parent = parent; self.source = source; self.root = root
+    private let kind: TaskSelectionMenuKind
+    private let originalItems: [NSMenuItem]?
+    private let originalVisibility: [Bool]
+    private var restored = false
+    private let originalAutoenablesItems: Bool
+    private var presentedItems: [NSMenuItem] = []
+    private var viewportItem: NSMenuItem?
+    var isRoot: Bool { originalItems != nil }
+    init(parent: NSMenuItem? = nil, source: NSMenu, root: NSMenu, kind: TaskSelectionMenuKind) {
+      self.parent = parent; self.source = source; self.root = root; self.kind = kind
       sourceDelegate = source.delegate
-      menu = NSMenu(title: source.title)
+      originalItems = parent == nil ? source.items : nil
+      originalVisibility = source.items.map(\.isHidden)
+      originalAutoenablesItems = source.autoenablesItems
+      menu = parent == nil ? source : NSMenu(title: source.title)
       super.init()
       menu.autoenablesItems = false
-      menu.font = source.font
-      menu.delegate = self
-      rebuild()
+      if !isRoot {
+        menu.font = source.font
+        menu.delegate = self
+      }
     }
+    func install() { rebuild() }
     func menuNeedsUpdate(_ menu: NSMenu) {
+      guard !isRoot else { return }
       sourceDelegate?.menuNeedsUpdate?(source)
       source.update()
       rebuild()
     }
+    func restore() {
+      restored = true
+      if let originalItems {
+        for (item, hidden) in zip(originalItems, originalVisibility) { item.isHidden = hidden }
+        if let viewportItem, menu.items.contains(where: { $0 === viewportItem }) { menu.removeItem(viewportItem) }
+        menu.autoenablesItems = originalAutoenablesItems
+      } else if parent?.submenu === menu { parent?.submenu = source }
+    }
     private func rebuild() {
-      let items = source.items
+      let items = (originalItems ?? source.items).filter { !$0.isHidden && !$0.isSeparatorItem }
+      presentedItems = items
       let rowHeight = max(22, ceil(source.font.ascender - source.font.descender + 8))
-      let width = max(80, ceil(source.size.width))
+      let titleWidth = items.map {
+        (($0.attributedTitle?.string ?? $0.title) as NSString).size(withAttributes: [.font: source.font]).width
+      }.max() ?? 0
+      let width: CGFloat = kind == .tags ? 100
+        : min(360, max(120, ceil(titleWidth) + TaskMenuLayout.textInset + TaskMenuLayout.trailingInset))
       let height = CGFloat(min(8, items.count)) * rowHeight
       let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: width, height: height))
       scroll.drawsBackground = false
@@ -99,20 +178,30 @@ enum TaskTagMenuHeight {
       let document = TagRows(items: items, font: source.font, width: width, rowHeight: rowHeight)
       document.choose = { [weak self] index in self?.choose(index) }
       document.cancel = { [weak self] in self?.root?.cancelTracking() }
+      document.autoresizingMask = [.width]
       scroll.documentView = document
       scroll.contentView.postsBoundsChangedNotifications = true
       NotificationCenter.default.addObserver(document, selector: #selector(TagRows.scrolled(_:)),
         name: NSView.boundsDidChangeNotification, object: scroll.contentView)
-      let holder = NSMenuItem(title: "Теги", action: nil, keyEquivalent: "")
+      let holder = NSMenuItem(title: kind.rawValue, action: nil, keyEquivalent: "")
       holder.view = scroll
-      menu.removeAllItems()
-      menu.addItem(holder)
+      viewportItem = holder
+      if let originalItems {
+        menu.addItem(holder)
+        for item in originalItems {
+          guard !restored else { return }
+          item.isHidden = true
+        }
+      } else {
+        menu.removeAllItems()
+        menu.addItem(holder)
+      }
     }
     private func choose(_ index: Int) {
-      guard source.items.indices.contains(index), source.items[index].isEnabled else { return }
+      guard presentedItems.indices.contains(index), presentedItems[index].isEnabled else { return }
       let source = source
       let delegate = sourceDelegate
-      let item = source.items[index]
+      let item = presentedItems[index]
       let target = item.target
       let action = item.action
       root?.cancelTracking()
@@ -194,14 +283,26 @@ enum TaskTagMenuHeight {
       }
       let color: NSColor = !isEnabled ? .disabledControlTextColor : selected ? .selectedMenuItemTextColor : .labelColor
       let font = font ?? .menuFont(ofSize: 0)
-      let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
+      let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .left; paragraph.lineBreakMode = .byTruncatingTail
       let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
       let y = (bounds.height - font.ascender + font.descender) / 2
-      (title as NSString).draw(in: NSRect(x: 30, y: y, width: max(0, bounds.width - 40), height: bounds.height - y), withAttributes: attributes)
+      (title as NSString).draw(in: NSRect(x: TaskMenuLayout.textInset, y: y, width: max(0, bounds.width - TaskMenuLayout.textInset - TaskMenuLayout.trailingInset), height: bounds.height - y), withAttributes: attributes)
       if state != .off {
         ((state == .on ? "✓" : "−") as NSString).draw(in: NSRect(x: 10, y: y, width: 18, height: bounds.height - y), withAttributes: attributes)
       }
     }
+  }
+}
+
+private struct TaskSelectionMenuRegistration: ViewModifier {
+  var kind: TaskSelectionMenuKind
+  var titles: [String]
+  @State private var id = UUID()
+  func body(content: Content) -> some View {
+    content
+      .onAppear { TaskTagMenuHeight.register(id, kind: kind, titles: titles) }
+      .onChange(of: titles) { _, value in TaskTagMenuHeight.register(id, kind: kind, titles: value) }
+      .onDisappear { TaskTagMenuHeight.unregister(id) }
   }
 }
 #endif

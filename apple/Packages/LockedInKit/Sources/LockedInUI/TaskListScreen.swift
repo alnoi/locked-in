@@ -121,6 +121,7 @@ struct TaskRow: View {
   var open: () -> Void
   var restrictedMenu = false
   var showsListStatus = false
+  var showsCompletionDate = false
   @Environment(\.revealProject) private var revealProject
   @Environment(\.currentProjectID) private var currentProjectID
   @State private var showInspector = false
@@ -147,6 +148,7 @@ struct TaskRow: View {
     return false
   }
   var body: some View {
+    VStack(alignment: .trailing, spacing: 4) {
     HStack(alignment: .top, spacing: 8) {
       Button {
         guard !completing else { return }
@@ -236,6 +238,8 @@ struct TaskRow: View {
           .accessibilityHint(url.absoluteString)
       }
     }
+      if showsCompletionDate && task.completed { CompletedTaskDateLabel(task: task) }
+    }
     .padding(.horizontal, 10).padding(.vertical, 8)
     .background(mergedCard ? Color.clear : Color.taskCardSurface, in: RoundedRectangle(cornerRadius: 12))
     .overlay {
@@ -250,7 +254,12 @@ struct TaskRow: View {
       }
     #endif
     .contextMenu {
-      if restrictedMenu {
+      if task.completed {
+        Button("Вернуть в работу", systemImage: "arrow.uturn.backward") { model.perform(.completed(task.id, false)) }
+          .disabled(!model.canEdit)
+        TaskCalendarMenuItem(model: model, task: task, replan: editTask)
+        Button("Удалить задачу", role: .destructive) { confirmDelete = true }.disabled(!model.canEdit)
+      } else if restrictedMenu {
         Button("Запланировать заново", systemImage: "calendar.badge.clock") { editTask() }
           .disabled(!model.canEdit)
         Button("Удалить задачу", role: .destructive) { confirmDelete = true }

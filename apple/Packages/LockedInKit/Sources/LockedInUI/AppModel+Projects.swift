@@ -12,6 +12,7 @@ extension AppModel {
     if let id {
       guard let stored = snapshot.tasks.first(where: { $0.id == id }),
         TaskProjects.isProject(stored, in: snapshot.tasks) else { throw TrackerError.notFound }
+      try CompletedTaskRules.validate(.task(id, TaskInput(stored)), in: snapshot)
       value = TaskInput(stored)
     } else { value = TaskInput() }
     value.title = input.title.trimmingCharacters(in: .whitespacesAndNewlines)

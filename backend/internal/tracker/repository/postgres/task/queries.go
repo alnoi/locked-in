@@ -73,7 +73,7 @@ func selectQuery(filters models.GetTasksFilters) (string, pgx.NamedArgs) {
 	} else {
 		order += " ASC"
 	}
-	query := "-- selectQuery\nSELECT (SELECT owner.time_zone FROM users owner WHERE owner.id=t.owner_id) AS deadline_time_zone, t.is_project, t.id, t.owner_id, t.title, t.description, t.list_id, t.parent_id, t.deadline_date, t.deadline_at, t.planned_date, t.planned_at, t.duration_minutes, t.reminder_mode, t.reminder_minutes_before, t.completed, t.created_at, t.updated_at, ARRAY(SELECT link.tag_id FROM task_tags link JOIN tags tag ON tag.id=link.tag_id AND tag.owner_id=link.owner_id AND tag.deleted_at IS NULL WHERE link.task_id=t.id AND link.owner_id=t.owner_id AND NOT link.is_inherited ORDER BY link.tag_id) AS own_tag_ids, ARRAY(SELECT DISTINCT link.tag_id FROM task_tags link JOIN tags tag ON tag.id=link.tag_id AND tag.owner_id=link.owner_id AND tag.deleted_at IS NULL WHERE (link.task_id=t.id OR (link.task_id=t.parent_id AND EXISTS(SELECT 1 FROM tasks parent WHERE parent.id=t.parent_id AND parent.owner_id=t.owner_id AND parent.deleted_at IS NULL))) AND link.owner_id=t.owner_id AND NOT link.is_inherited ORDER BY link.tag_id) AS tag_ids FROM tasks t WHERE " + where + " ORDER BY " + order + ", t.id"
+	query := "-- selectQuery\nSELECT (SELECT owner.time_zone FROM users owner WHERE owner.id=t.owner_id) AS deadline_time_zone, t.is_project, t.id, t.owner_id, t.title, t.description, t.list_id, t.parent_id, t.deadline_date, t.deadline_at, t.planned_date, t.planned_at, t.duration_minutes, t.reminder_mode, t.reminder_minutes_before, t.completed, t.completed_at, t.created_at, t.updated_at, ARRAY(SELECT link.tag_id FROM task_tags link JOIN tags tag ON tag.id=link.tag_id AND tag.owner_id=link.owner_id AND tag.deleted_at IS NULL WHERE link.task_id=t.id AND link.owner_id=t.owner_id AND NOT link.is_inherited ORDER BY link.tag_id) AS own_tag_ids, ARRAY(SELECT DISTINCT link.tag_id FROM task_tags link JOIN tags tag ON tag.id=link.tag_id AND tag.owner_id=link.owner_id AND tag.deleted_at IS NULL WHERE (link.task_id=t.id OR (link.task_id=t.parent_id AND EXISTS(SELECT 1 FROM tasks parent WHERE parent.id=t.parent_id AND parent.owner_id=t.owner_id AND parent.deleted_at IS NULL))) AND link.owner_id=t.owner_id AND NOT link.is_inherited ORDER BY link.tag_id) AS tag_ids FROM tasks t WHERE " + where + " ORDER BY " + order + ", t.id"
 	if filters.Limit != nil {
 		query += " LIMIT @limit"
 		args["limit"] = filters.Limit
@@ -148,6 +148,7 @@ RETURNING
   t.reminder_mode,
   t.reminder_minutes_before,
   t.completed,
+  t.completed_at,
   t.created_at,
   t.updated_at,
   ARRAY(
@@ -268,6 +269,7 @@ RETURNING
   t.reminder_mode,
   t.reminder_minutes_before,
   t.completed,
+  t.completed_at,
   t.created_at,
   t.updated_at,
   ARRAY(
@@ -328,7 +330,15 @@ const completeQuery = `-- setTaskCompleted
 UPDATE tasks AS t
 SET
   completed = @completed,
-  updated_at = now()
+  completed_at = CASE
+    WHEN NOT @completed THEN NULL
+    WHEN t.completed THEN t.completed_at
+    ELSE COALESCE(@completed_at::timestamptz, now())
+  END,
+  updated_at = CASE
+    WHEN t.completed = @completed THEN t.updated_at
+    ELSE now()
+  END
 WHERE
   t.id = @id
   AND t.owner_id = @scope
@@ -357,6 +367,7 @@ RETURNING
   t.reminder_mode,
   t.reminder_minutes_before,
   t.completed,
+  t.completed_at,
   t.created_at,
   t.updated_at,
   ARRAY(

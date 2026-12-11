@@ -32,7 +32,7 @@ extension Snapshot {
     let rule = recurrence.rule
     if rule.mode == .completion {
       if (task.completed || task.isSkipped) && !(previous?.completed == true || previous?.isSkipped == true) {
-        let date = rule.nextAfterCompletion(recurrence.completedAt ?? task.updatedAt)
+        let date = rule.nextAfterCompletion(task.completedAt ?? recurrence.completedAt ?? task.updatedAt)
         addOccurrence(rule: rule, template: recurrence.template ?? TaskInput(task), index: recurrence.index + 1, date: date)
       } else if !(task.completed || task.isSkipped) && (previous?.completed == true || previous?.isSkipped == true) {
         tasks.removeAll { $0.recurrence?.seriesID == recurrence.seriesID && $0.recurrence?.index == recurrence.index + 1 && !$0.completed && $0.recurrence?.exception != true }

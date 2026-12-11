@@ -5,6 +5,7 @@ struct ProjectDraftRow: View {
   @Bindable var model: AppModel
   @Binding var draft: ProjectTaskDraft
   @Binding var planningTaskID: UUID?
+  var readOnly = false
   var edit: () -> Void
   var remove: () -> Void
   @State private var showPlanning = false
@@ -13,7 +14,7 @@ struct ProjectDraftRow: View {
       Button { draft.completed.toggle() } label: {
         Image(systemName: draft.completed ? "checkmark.circle.fill" : "circle")
           .font(.system(size: 17)).foregroundStyle(draft.completed ? Color.accent : .secondary)
-      }.buttonStyle(.plain).padding(.top, 2)
+      }.buttonStyle(.plain).padding(.top, 2).disabled(readOnly)
       Button(action: edit) {
         VStack(alignment: .leading, spacing: 4) {
           Text(draft.input.title).font(.body.weight(.medium)).strikethrough(draft.completed)
@@ -33,21 +34,24 @@ struct ProjectDraftRow: View {
       Picker("Список", selection: $draft.input.listID) {
         Text("Входящие").tag(UUID?.none)
         ForEach(model.snapshot.rootLists) { Text($0.name).tag(Optional($0.id)) }
-      }.labelsHidden().frame(maxWidth: 150)
+      }.labelsHidden().frame(maxWidth: 150).disabled(readOnly)
       Button { showPlanning = true } label: {
         Image(systemName: !draft.input.hasPlanning ? "calendar.badge.plus" : "calendar")
           .frame(width: 26, height: 24).contentShape(Rectangle())
           .foregroundStyle(!draft.input.hasPlanning ? Color.secondary : Color.accent)
-      }.buttonStyle(.plain).accessibilityLabel("Планирование задачи")
+      }.buttonStyle(.plain).accessibilityLabel("Планирование задачи").disabled(readOnly)
         .popover(isPresented: $showPlanning) {
-          ProjectDraftPlanning(input: $draft.input)
+          ProjectDraftPlanning(input: $draft.input).disabled(readOnly)
         }
         .onChange(of: showPlanning) { _, shown in planningTaskID = shown ? draft.id : nil }
+        .onChange(of: readOnly) { _, locked in if locked { showPlanning = false } }
     }
     .padding(12).background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
     .contextMenu {
-      Button("Изменить задачу", systemImage: "pencil", action: edit)
-      Button(draft.taskID == nil ? "Убрать задачу" : "Убрать из проекта", systemImage: "minus.circle", action: remove)
+      Button(readOnly ? "Открыть задачу" : "Изменить задачу", systemImage: readOnly ? "eye" : "pencil", action: edit)
+      if !readOnly {
+        Button(draft.taskID == nil ? "Убрать задачу" : "Убрать из проекта", systemImage: "minus.circle", action: remove)
+      }
     }
   }
 }

@@ -49,7 +49,10 @@ enum UndoOperation {
     switch result {
     case .task(let value):
       if let old = before.tasks.first(where: { $0.id == value.id }) {
-        if old.completed != value.completed { changes.append(.completed(old.id, old.completed)) }
+        if old.completed != value.completed {
+          changes.append(.completed(old.id, old.completed,
+            at: old.completed ? (old.completedAt ?? old.recurrence?.completedAt ?? old.updatedAt) : nil))
+        }
         if old.recurrence?.skipped != value.recurrence?.skipped, old.recurrence != nil, value.recurrence != nil {
           changes.append(.recurrenceAction(old.id, old.isSkipped ? "skip" : "unskip"))
         }

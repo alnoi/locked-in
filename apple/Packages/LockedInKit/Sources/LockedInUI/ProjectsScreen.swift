@@ -42,12 +42,14 @@ struct ProjectProgress: View {
 struct ProjectCardHeader: View {
   @Bindable var model: AppModel
   var project: ProjectRecord
+  var showsCompletionDate = false
   @Environment(\.openProject) private var openProject
   @Environment(\.mergedTaskCard) private var mergedCard
   @State private var editor: TaskPresentation?
   @State private var child: TaskPresentation?
   @State private var confirmDelete = false
   var body: some View {
+    VStack(alignment: .trailing, spacing: 4) {
     HStack(alignment: .top, spacing: 8) {
       Button { openProject(project.id) } label: {
         VStack(alignment: .leading, spacing: 6) {
@@ -86,6 +88,11 @@ struct ProjectCardHeader: View {
       }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .accessibilityLabel("Действия с проектом «" + project.title + "»")
     }
+      if showsCompletionDate && project.completed,
+        let task = model.snapshot.tasks.first(where: { $0.id == project.id }) {
+        CompletedTaskDateLabel(task: task)
+      }
+    }
     .padding(.horizontal, 12).padding(.vertical, 10)
     .background(mergedCard ? Color.clear : Color.taskCardSurface, in: RoundedRectangle(cornerRadius: 12))
     .contextMenu { actions }
@@ -107,6 +114,7 @@ struct ProjectCardHeader: View {
     return project.deadlineDate.map { $0 < DateOnly.string(.now) } ?? false
   }
   @ViewBuilder private var actions: some View {
+    if !project.completed {
     Button("Добавить новую задачу", systemImage: "plus") {
       child = TaskPresentation(input: TaskInput(parentID: project.id))
     }.disabled(!model.canEdit)
@@ -115,11 +123,14 @@ struct ProjectCardHeader: View {
         editor = TaskPresentation(taskID: project.id, input: TaskInput(stored))
       }
     }.disabled(!model.canEdit)
+    }
     Button(project.completed ? "Вернуть в работу" : "Завершить проект",
       systemImage: project.completed ? "arrow.uturn.backward" : "checkmark") {
       model.perform(.completed(project.id, !project.completed))
     }.disabled(!model.canEdit)
-    Button("Расформировать проект") { model.dissolveProject(project.id) }.disabled(!model.canEdit)
+    if !project.completed {
+      Button("Расформировать проект") { model.dissolveProject(project.id) }.disabled(!model.canEdit)
+    }
     Button("Удалить проект", role: .destructive) { confirmDelete = true }.disabled(!model.canEdit)
   }
 }
@@ -225,9 +236,11 @@ private struct ProjectOverviewCard: View {
           }.font(.caption).foregroundStyle(.secondary).padding(12).contentShape(Rectangle())
         }.buttonStyle(.plain)
       }
-      Divider().padding(.leading, 35).padding(.trailing, 10)
-      QuickTaskCard(model: model, listID: nil, parentID: project.id)
-        .padding(.leading, 16).padding(.trailing, 8).padding(.bottom, 8).padding(.top, 6)
+      if !project.completed {
+        Divider().padding(.leading, 35).padding(.trailing, 10)
+        QuickTaskCard(model: model, listID: nil, parentID: project.id)
+          .padding(.leading, 16).padding(.trailing, 8).padding(.bottom, 8).padding(.top, 6)
+      }
     }
     .environment(\.mergedTaskCard, true)
     .environment(\.currentProjectID, project.id)

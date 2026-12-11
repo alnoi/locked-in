@@ -13,6 +13,7 @@ public final class AppModel {
   var authSession: AuthSession?
   public var profileUser: UserRecord? { authSession?.user ?? (hasLoaded ? snapshot.user : nil) }
   var calendarFocus: CalendarTaskFocus?
+  var projectRevealRequest: ProjectFocus?
   public private(set) var boardOrderIDs: [UUID] = []
   public private(set) var listOrderIDs: [UUID] = []
   public private(set) var taskOrderIDs: [UUID] = []
@@ -43,6 +44,16 @@ public final class AppModel {
   private var started = false
   private var refreshing = false
   var mutationRevision = 0
+  var customScripts: [CustomScriptDefinition] = []
+  var customScriptRuns: [CustomScriptRunReport] = []
+  var customScriptsLoadError: String?
+  var runningScriptIDs = Set<UUID>()
+  var customScriptRunningName: String?
+  var customScriptRunningScope: String?
+  var customScriptToast: CustomScriptRunReport?
+  var isRefreshingAll = false
+  @ObservationIgnored var loadedCustomScriptScope: String?
+  @ObservationIgnored let customScriptExecutor = LocalScriptExecutor()
   #if os(macOS)
     private let reminderPresenter = MacReminderPresenter()
   #endif
@@ -277,6 +288,7 @@ public final class AppModel {
       }
     }
     do {
+      try CompletedTaskRules.validate(change, in: snapshot)
       prepareActionHistory()
       let before = snapshot
       let previousTaskOrder = taskOrderIDs
@@ -304,6 +316,43 @@ public final class AppModel {
       if (error as? AuthenticationError) == .sessionExpired { await requireAuthentication(error) }
       throw TrackerError.validation(friendly(error))
     }
+  }
+  func importCustomScriptBatch(_ batch: ScriptImportResult, definition: CustomScriptDefinition,
+    scope: String) async throws -> ScriptImportReceipt {
+    guard hasLoaded, !needsAuthentication, !actionHistory.isUndoing else {
+      throw TrackerError.conflict("Дождись завершения текущего действия.")
+    }
+    if isMutating {
+      await withCheckedContinuation { mutationWaiters.append($0) }
+    } else { isMutating = true }
+    defer {
+      if mutationWaiters.isEmpty {
+        isMutating = false
+        if settings.mode == .server { Task { await self.refresh() } }
+      } else { mutationWaiters.removeFirst().resume() }
+    }
+    guard customScriptScopeKey == scope, !needsAuthentication, !actionHistory.isUndoing,
+      customScripts.first(where: { $0.id == definition.id }) == definition,
+      let repository = repository as? any CustomScriptImportRepository else {
+      throw TrackerError.conflict("Пространство или настройки скрипта изменились. Запусти его заново.")
+    }
+    let receipt = try await repository.importScript(batch, integrationID: definition.id,
+      listID: definition.listID, projectID: definition.projectID, tagIDs: definition.tagIDs)
+    guard customScriptScopeKey == scope, !needsAuthentication else {
+      throw TrackerError.conflict("Текущее пространство изменилось.")
+    }
+    prepareActionHistory()
+    actionHistory.record(receipt.createdIDs.map { .change(.deleteTask($0)) })
+    mutationRevision += 1
+    withAnimation(.snappy(duration: 0.2)) {
+      snapshot = receipt.snapshot
+      applyLocalListOrder()
+    }
+    if let sync = self.repository as? OfflineTaskRepository { receiveSyncStatus(await sync.status()) }
+    lastRefresh = .now
+    cacheSnapshot()
+    await refreshReminders()
+    return receipt
   }
   public func requestReminderPermissions() async {
     do { try await alertScheduler.prepare(.notification) }
@@ -349,6 +398,8 @@ public final class AppModel {
   public func convertToProject(_ id: UUID) {
     guard canEdit, let task = snapshot.tasks.first(where: { $0.id == id }), task.parentID == nil else { return }
     var input = TaskInput(task)
+    do { try CompletedTaskRules.validate(.task(id, input), in: snapshot) }
+    catch { errorMessage = friendly(error); return }
     input.isProject = true
     input.listID = nil
     input.plannedAt = nil
@@ -356,7 +407,12 @@ public final class AppModel {
     input.durationMinutes = nil
     input.reminderMode = ReminderMode.none
     input.reminderMinutesBefore = 0
-    perform(.task(id, input))
+    Task {
+      do {
+        try await mutate(.task(id, input))
+        projectRevealRequest = ProjectFocus(projectID: id)
+      } catch { errorMessage = friendly(error) }
+    }
   }
 
   public func dissolveProject(_ id: UUID) {
@@ -367,9 +423,13 @@ public final class AppModel {
   }
 
   func dissolveProjectAndWait(_ id: UUID) async throws {
-    guard canEdit, snapshot.tasks.contains(where: { $0.id == id }) else { return }
+    guard canEdit, let project = snapshot.tasks.first(where: { $0.id == id }) else { return }
+    try CompletedTaskRules.validate(.task(id, TaskInput(project)), in: snapshot)
+    let children = orderedTasks(snapshot.tasks.filter { $0.parentID == id })
+    for child in children {
+      try CompletedTaskRules.validate(.task(child.id, TaskInput(child)), in: snapshot)
+    }
     try await groupedUndo {
-      let children = orderedTasks(snapshot.tasks.filter { $0.parentID == id })
       for child in children {
         guard let current = snapshot.tasks.first(where: { $0.id == child.id }),
           current.parentID == id else { continue }
@@ -386,10 +446,10 @@ public final class AppModel {
   }
 
   public func projectDestinations(for task: TaskRecord) -> [TaskRecord] {
-    guard task.isProject != true, !snapshot.tasks.contains(where: { $0.parentID == task.id }) else { return [] }
+    guard !task.completed, task.isProject != true, !snapshot.tasks.contains(where: { $0.parentID == task.id }) else { return [] }
     let parentIDs = Set(snapshot.tasks.compactMap(\.parentID))
     return orderedTasks(snapshot.tasks.filter {
-      $0.parentID == nil && $0.id != task.id && $0.id != task.parentID
+      !$0.completed && $0.parentID == nil && $0.id != task.id && $0.id != task.parentID
         && ($0.isProject == true || parentIDs.contains($0.id))
     })
   }
@@ -509,6 +569,7 @@ public final class AppModel {
     Task {
       do {
         guard let task = snapshot.actionableTasks.first(where: { $0.id == id }) else { throw TrackerError.notFound }
+        guard !task.completed || task.hasPlanning else { return }
         let date = task.plannedAt ?? task.plannedDay() ?? .now
         if let input = CalendarTaskNavigation.planIfNeeded(task, now: date) {
           try await mutate(.task(id, input))
@@ -518,7 +579,7 @@ public final class AppModel {
     }
   }
   public func schedule(_ id: UUID, at date: Date) {
-    guard let task = snapshot.actionableTasks.first(where: { $0.id == id }) else { return }
+    guard let task = snapshot.actionableTasks.first(where: { $0.id == id }), !task.completed else { return }
     var input = TaskInput(task)
     input.plannedAt = date
     input.plannedDate = nil
@@ -648,7 +709,7 @@ public final class AppModel {
         }
         let superseded = command.acknowledgedTask.map { task.updatedAt > $0.updatedAt } ?? false
         if !task.completed && !superseded {
-          _ = try await UndoGrouping.$replaying.withValue(true) { try await mutate(.completed(task.id, true)) }
+          _ = try await UndoGrouping.$replaying.withValue(true) { try await mutate(.completed(task.id, true, at: command.createdAt)) }
         }
         try store.remove(command)
       }

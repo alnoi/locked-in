@@ -19,7 +19,7 @@ enum CalendarTaskNavigation {
   }
 
   static func planIfNeeded(_ task: TaskRecord, now: Date) -> TaskInput? {
-    guard task.isProject != true, !task.hasPlanning else { return nil }
+    guard !task.completed, task.isProject != true, !task.hasPlanning else { return nil }
     var input = TaskInput(task)
     input.plannedAt = now
     input.durationMinutes = 60

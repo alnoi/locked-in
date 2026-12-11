@@ -39,6 +39,7 @@ public struct LockedInRootView: View {
   @AppStorage("trackit.sidebar.collapsedBoards") private var collapsedBoardsStorage = ""
   @State private var showProfile = false
   @State private var showSettings = false
+  @State private var scriptRunDetails: CustomScriptRunReport?
   @State private var showCompleted = false
   public init(model: AppModel) { self.model = model }
   public var body: some View {
@@ -93,10 +94,20 @@ public struct LockedInRootView: View {
       .onChange(of: model.hasLoaded) { _, _ in consumeQuickEntry() }
       .onChange(of: navigationGesturesEnabled) { _, enabled in if enabled { consumeQuickEntry() } }
       .onChange(of: model.settings.identity) { _, _ in
+        model.customScriptToast = nil; scriptRunDetails = nil
+        model.customScripts = []; model.customScriptRuns = []; model.loadedCustomScriptScope = nil
+        model.customScriptsLoadError = nil
         boardDragSession.reset(animated: false)
         resetAccountNavigation()
       }
-      .onChange(of: model.needsAuthentication) { _, value in if value { resetAccountNavigation() } }
+      .onChange(of: model.needsAuthentication) { _, value in
+        if value {
+          model.customScriptToast = nil; scriptRunDetails = nil
+          model.customScripts = []; model.customScriptRuns = []; model.loadedCustomScriptScope = nil
+          model.customScriptsLoadError = nil
+          resetAccountNavigation()
+        }
+      }
   }
   private var phoneCalendarActive: Bool {
     #if os(iOS)
@@ -304,6 +315,11 @@ public struct LockedInRootView: View {
         saveCollapsedBoards(collapsedBoardIDs.subtracting(boardTree.ancestors(of: id)))
       }
     }
+    .onChange(of: model.projectRevealRequest?.id) { _, _ in
+      guard let request = model.projectRevealRequest else { return }
+      model.projectRevealRequest = nil
+      revealProject(request.projectID)
+    }
     .onChange(of: model.calendarFocus?.id) { _, _ in
       guard let focus = model.calendarFocus else { return }
       if model.snapshot.tasks.first(where: { $0.id == focus.taskID })?.completed == true { showCompleted = true }
@@ -342,6 +358,14 @@ public struct LockedInRootView: View {
     .sheet(item: $boardPresentation) { BoardEditor(model: model, presentation: $0) }
     .sheet(item: $listPresentation) { ListEditor(model: model, presentation: $0) }
     .sheet(isPresented: $showSettings) { SettingsView(model: model) }
+    .sheet(item: $scriptRunDetails) { CustomScriptRunDetails(report: $0) }
+    .overlay(alignment: .bottom) {
+      if !showSettings {
+        CustomScriptStatusBanner(model: model) { scriptRunDetails = $0 }
+          .padding(.horizontal, 24).padding(.bottom, 20)
+          .transition(.move(edge: .bottom).combined(with: .opacity))
+      }
+    }
     .sheet(isPresented: $showProfile) { ProfileView(model: model) }
     .alert(
       "Не удалось выполнить действие",
@@ -544,11 +568,11 @@ public struct LockedInRootView: View {
     if !phoneCalendarActive {
       if model.isLoading { ProgressView().controlSize(.small) }
       Button {
-        Task { await model.refresh() }
+        Task { await model.refreshAll() }
       } label: {
-        Label("Обновить", systemImage: "arrow.clockwise")
+        Label("Обновить всё", systemImage: "arrow.clockwise")
       }
-      .disabled(model.isLoading).keyboardShortcut(
+      .disabled(model.isLoading || model.isRefreshingAll || !model.runningScriptIDs.isEmpty).keyboardShortcut(
         "r", modifiers: .command)
     }
   }
@@ -664,6 +688,8 @@ public struct LockedInRootView: View {
         }
       case .tags:
         TagsScreen(model: model, select: { destination = .tag($0) })
+      case .completed:
+        CompletedTasksScreen(model: model, search: search, open: openTask, create: { addTask() })
       default:
         TaskListScreen(
           model: model, destination: destination ?? .all, search: search,

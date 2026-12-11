@@ -1,15 +1,16 @@
 import Foundation
 import LockedInDomain
 
-public actor LocalRepository: TrackerRepository {
+public actor LocalRepository: TrackerRepository, CustomScriptImportRepository, CompletedTaskHistoryRepository {
   private struct Archive: Codable {
     init() {}
     private enum CodingKeys: String, CodingKey {
-      case snapshot, deletedTasks, deletedBoards, deletedLists, deletedTags, deletedComments, deletedSeries, deletedCalendarBlocks
+      case snapshot, deletedTasks, deletedBoards, deletedLists, deletedTags, deletedComments, deletedSeries, deletedCalendarBlocks, scriptImports
     }
     init(from decoder: Decoder) throws {
       let values = try decoder.container(keyedBy: CodingKeys.self)
       snapshot = try values.decode(Snapshot.self, forKey: .snapshot)
+      scriptImports = try values.decodeIfPresent([String: ScriptImportLedger].self, forKey: .scriptImports)
       deletedCalendarBlocks = try values.decodeIfPresent([CalendarBlockRecord].self, forKey: .deletedCalendarBlocks) ?? []
       deletedSeries = try values.decodeIfPresent([UUID: [TaskRecord]].self, forKey: .deletedSeries) ?? [:]
       deletedTasks = try values.decodeIfPresent([TaskRecord].self, forKey: .deletedTasks) ?? []
@@ -27,6 +28,7 @@ public actor LocalRepository: TrackerRepository {
     var deletedLists: [TaskList] = []
     var deletedTags: [TagRecord] = []
     var deletedComments: [CommentRecord] = []
+    var scriptImports: [String: ScriptImportLedger]?
   }
   private let file: URL
   private var archive: Archive?
@@ -57,8 +59,45 @@ public actor LocalRepository: TrackerRepository {
     archive = value
     return value.snapshot
   }
+  public func completedTaskHistory(limit: Int, offset: Int) throws -> CompletedTaskHistoryPage {
+    guard (1...200).contains(limit), offset >= 0 else { throw RequestFailure.invalidRequest }
+    return CompletedTaskHistory.page(tasks: try load().tasks, limit: limit, offset: offset)
+  }
+  public func scriptState(integrationID: UUID) throws -> ScriptJSONValue {
+    _ = try load()
+    return archive?.scriptImports?[integrationID.uuidString]?.state ?? .object([:])
+  }
+  public func previewScript(_ batch: ScriptImportResult, integrationID: UUID, listID: UUID?,
+    projectID: UUID?, tagIDs: [UUID]) throws -> ScriptImportReceipt {
+    let snapshot = try load()
+    let previous = archive?.scriptImports?[integrationID.uuidString] ?? ScriptImportLedger()
+    let plan = try ScriptImportPlan.prepare(batch, integrationID: integrationID, listID: listID, projectID: projectID,
+      tagIDs: tagIDs, snapshot: snapshot, previous: previous, deletedIDs: Set(archive?.deletedTasks.map(\.id) ?? []))
+    var projected = snapshot
+    projected.tasks.append(contentsOf: plan.tasks)
+    projected.comments.append(contentsOf: plan.comments)
+    return ScriptImportReceipt(snapshot: projected, created: plan.tasks.count, skipped: plan.skipped,
+      createdIDs: plan.tasks.map(\.id))
+  }
+  public func importScript(_ batch: ScriptImportResult, integrationID: UUID, listID: UUID?,
+    projectID: UUID?, tagIDs: [UUID]) throws -> ScriptImportReceipt {
+    let snapshot = try load()
+    var next = archive!
+    let previous = next.scriptImports?[integrationID.uuidString] ?? ScriptImportLedger()
+    let plan = try ScriptImportPlan.prepare(batch, integrationID: integrationID, listID: listID, projectID: projectID,
+      tagIDs: tagIDs, snapshot: snapshot, previous: previous, deletedIDs: Set(next.deletedTasks.map(\.id)))
+    next.snapshot.tasks.append(contentsOf: plan.tasks)
+    next.snapshot.comments.append(contentsOf: plan.comments)
+    if next.scriptImports == nil { next.scriptImports = [:] }
+    next.scriptImports?[integrationID.uuidString] = plan.ledger
+    try persist(next)
+    archive = next
+    return ScriptImportReceipt(snapshot: next.snapshot, created: plan.tasks.count, skipped: plan.skipped,
+      createdIDs: plan.tasks.map(\.id))
+  }
   public func apply(_ change: Change) throws -> ChangeResult {
     let snapshot = try load()
+    try CompletedTaskRules.validate(change, in: snapshot)
     var next = archive!
     let result: ChangeResult
     switch change {
@@ -88,16 +127,14 @@ public actor LocalRepository: TrackerRepository {
       try TrackerRules.validate(input, id: id, in: snapshot)
       let existing = snapshot.tasks.first { $0.id == id }
       if id != nil && existing == nil { throw TrackerError.notFound }
-      var record = TaskRecord(id: id ?? UUID(), input: input, completed: existing?.completed ?? false, createdAt: existing?.createdAt ?? .now)
+      var record = TaskRecord(id: id ?? UUID(), input: input, completed: existing?.completed ?? false, createdAt: existing?.createdAt ?? .now, completedAt: existing?.completedAt)
       record.adoptRecurrence(from: input, previous: existing)
       result = .task(record)
     case .completed(let id, let completed, let completedAt):
       guard var task = snapshot.tasks.first(where: { $0.id == id }) else {
         throw TrackerError.notFound
       }
-      task.completed = completed
-      task.updatedAt = completedAt ?? .now
-      task.recurrence?.completedAt = completed ? task.updatedAt : nil
+      task.setCompleted(completed, at: completedAt ?? .now)
       result = .task(task)
     case .recurrenceAction(let id, let action, let at):
       if action == "restoreFuture" {
