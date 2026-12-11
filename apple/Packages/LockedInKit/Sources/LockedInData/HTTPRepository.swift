@@ -152,6 +152,15 @@ public struct HTTPRepository: TaskSyncRemote, TaskOrderRepository, CompletedTask
   private func path(_ resource: String, _ id: UUID?) -> String {
     id.map { resource + "/" + $0.uuidString } ?? resource
   }
+  public func integrationTokenStatus() async throws -> IntegrationTokenStatus {
+    try await request("me/integration-token")
+  }
+  public func rotateIntegrationToken() async throws -> IssuedIntegrationToken {
+    try await request("me/integration-token", method: "POST")
+  }
+  public func revokeIntegrationToken() async throws {
+    _ = try await send("me/integration-token", method: "DELETE")
+  }
   private func object<T: Encodable>(_ value: T) throws -> [String: Any] {
     guard let object = try JSONSerialization.jsonObject(with: JSONCodec.encoder().encode(value)) as? [String: Any] else {
       throw RequestFailure.internalError

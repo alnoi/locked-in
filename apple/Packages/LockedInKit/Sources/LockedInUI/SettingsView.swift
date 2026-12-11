@@ -8,6 +8,7 @@ struct SettingsView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @AppStorage(AppTheme.preferenceKey) private var savedTheme: AppTheme = .system
   @AppStorage(AppAccent.preferenceKey) private var savedAccent: AppAccent = .violet
+  @State private var integrationWorking = false
   @State private var section = SettingsSection.general
   @State private var scriptRunDetails: CustomScriptRunReport?
   @State private var showScriptManual = false
@@ -82,7 +83,7 @@ struct SettingsView: View {
     #endif
   }
 
-  private var busy: Bool { working || model.isLoading }
+  private var busy: Bool { working || integrationWorking || model.isLoading }
   private var connectionChanged: Bool { mode != model.settings.mode || address != model.settings.serverAddress }
   private var hasChanges: Bool {
     theme != savedTheme || accent != savedAccent || Self.minutes(workdayStart) != WorkdayPreferences.startMinutes
@@ -113,7 +114,7 @@ struct SettingsView: View {
         .foregroundStyle(section == item ? Color.accent : Color.primary.opacity(0.75))
         .background(section == item ? Color.accent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 11))
         .contentShape(RoundedRectangle(cornerRadius: 11))
-    }.buttonStyle(.plain).accessibilityAddTraits(section == item ? .isSelected : [])
+    }.buttonStyle(.plain).disabled(integrationWorking).accessibilityAddTraits(section == item ? .isSelected : [])
   }
   private var detail: some View {
     ScrollView {
@@ -134,7 +135,9 @@ struct SettingsView: View {
           switch section {
           case .general: generalSettings
           case .notifications: notificationSettings
-          case .extensions: CustomScriptsSettings(model: model)
+          case .extensions:
+            IntegrationTokenSettings(model: model, working: $integrationWorking)
+            CustomScriptsSettings(model: model)
           case .shortcuts: ShortcutGuide()
           case .connection: connectionSettings
           }
