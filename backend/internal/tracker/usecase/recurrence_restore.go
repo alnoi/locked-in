@@ -17,6 +17,9 @@ func (u *UseCase) restoreRecurrenceFuture(ctx context.Context, scope *uuid.UUID,
 		return models.Task{}, apperr.ErrNotFound()
 	}
 	occ := selected[0]
+	if err := models.ValidateTaskEditable(models.Task{Completed: occ.Completed}); err != nil {
+		return models.Task{}, err
+	}
 	series, err := u.dependencies.Recurrences.GetSeries(ctx, models.SeriesFilters{Scope: scope, ID: &occ.SeriesID})
 	if err != nil {
 		return models.Task{}, err

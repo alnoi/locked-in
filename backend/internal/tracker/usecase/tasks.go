@@ -84,6 +84,9 @@ func (u *UseCase) CreateTask(ctx context.Context, scope *uuid.UUID, in *models.C
 			if err != nil {
 				return err
 			}
+			if err := models.ValidateTaskEditable(parent); err != nil {
+				return err
+			}
 		}
 		in.TagIDs = domain.ResolveOwnTaskTags(models.TaskTagSelection{
 			RequestedTagIDs: &in.TagIDs, OwnTagIDs: in.OwnTagIDs, ParentTagIDs: parent.TagIDs,
@@ -117,6 +120,9 @@ func (u *UseCase) UpdateTask(ctx context.Context, scope *uuid.UUID, in *models.U
 		if err != nil {
 			return err
 		}
+		if err := models.ValidateTaskEditable(current); err != nil {
+			return err
+		}
 		value, err := domain.ApplyTaskUpdate(current, in)
 		if err != nil {
 			return err
@@ -129,6 +135,11 @@ func (u *UseCase) UpdateTask(ctx context.Context, scope *uuid.UUID, in *models.U
 			parent, err = u.GetTask(ctx, scope, *value.ParentID)
 			if err != nil {
 				return err
+			}
+			if current.ParentID == nil || *current.ParentID != parent.ID {
+				if err := models.ValidateTaskEditable(parent); err != nil {
+					return err
+				}
 			}
 		}
 		value.OwnTagIDs = domain.ResolveOwnTaskTags(models.TaskTagSelection{
@@ -238,7 +249,7 @@ func (u *UseCase) SetTaskCompleted(ctx context.Context, scope *uuid.UUID, in *mo
 		if err != nil {
 			return err
 		}
-		if err = u.recurrenceCompletion(ctx, scope, result, previous.Completed, in.CompletedAt); err != nil {
+		if err = u.recurrenceCompletion(ctx, scope, result, previous.Completed, result.CompletedAt); err != nil {
 			return err
 		}
 		result, err = u.GetTask(ctx, scope, in.ID)
@@ -250,6 +261,14 @@ func (u *UseCase) SetTaskCompleted(ctx context.Context, scope *uuid.UUID, in *mo
 func (u *UseCase) RestoreTask(ctx context.Context, scope *uuid.UUID, id uuid.UUID) (models.Task, error) {
 	var result models.Task
 	err := u.mutate(ctx, scope, func(ctx context.Context) error {
+		live, err := u.dependencies.Tasks.GetTasks(ctx, models.GetTasksFilters{Scope: scope, ID: &id})
+		if err != nil {
+			return err
+		}
+		if len(live) > 0 {
+			result, err = u.GetTask(ctx, scope, id)
+			return err
+		}
 		if err := u.dependencies.Tasks.RestoreTask(ctx, scope, id); err != nil {
 			return err
 		}
@@ -259,6 +278,10 @@ func (u *UseCase) RestoreTask(ctx context.Context, scope *uuid.UUID, id uuid.UUI
 		}
 		if err := u.validateTask(ctx, scope, value); err != nil {
 			return err
+		}
+		if value.Completed {
+			result = value
+			return nil
 		}
 		if !value.Completed {
 			if err := u.recurrenceCompletion(ctx, scope, value, true, nil); err != nil {

@@ -9,7 +9,7 @@ import (
 )
 
 func mapTaskToOut(value models.Task) tracker_genapi.TaskOut {
-	return tracker_genapi.TaskOut{Recurrence: mapRecurrenceOut(value.Recurrence), IsProject: value.IsProject, Id: value.ID, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt, Title: value.Title, Description: value.Description, ListID: value.ListID, ParentID: value.ParentID, DeadlineDate: value.DeadlineDate, DeadlineAt: value.DeadlineAt, PlannedDate: value.PlannedDate, PlannedAt: value.PlannedAt, DurationMinutes: value.DurationMinutes, ReminderMode: string(value.ReminderMode), ReminderMinutesBefore: value.ReminderMinutesBefore, OwnTagIDs: value.OwnTagIDs, TagIDs: value.TagIDs, Completed: value.Completed}
+	return tracker_genapi.TaskOut{Recurrence: mapRecurrenceOut(value.Recurrence), IsProject: value.IsProject, Id: value.ID, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt, Title: value.Title, Description: value.Description, ListID: value.ListID, ParentID: value.ParentID, DeadlineDate: value.DeadlineDate, DeadlineAt: value.DeadlineAt, PlannedDate: value.PlannedDate, PlannedAt: value.PlannedAt, DurationMinutes: value.DurationMinutes, ReminderMode: string(value.ReminderMode), ReminderMinutesBefore: value.ReminderMinutesBefore, OwnTagIDs: value.OwnTagIDs, TagIDs: value.TagIDs, Completed: value.Completed, CompletedAt: value.CompletedAt}
 }
 func mapTasksToOut(value models.GetTasksOut) tracker_genapi.GetTasksOut {
 	items := make([]tracker_genapi.TaskOut, 0, len(value.Items))

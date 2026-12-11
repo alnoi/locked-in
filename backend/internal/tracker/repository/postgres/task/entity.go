@@ -25,6 +25,7 @@ type entity struct {
 	PlannedAt             *time.Time          `db:"planned_at"`
 	DurationMinutes       *int                `db:"duration_minutes"`
 	Completed             bool                `db:"completed"`
+	CompletedAt           *time.Time          `db:"completed_at"`
 	CreatedAt             time.Time           `db:"created_at"`
 	UpdatedAt             time.Time           `db:"updated_at"`
 	OwnTagIDs             []uuid.UUID         `db:"own_tag_ids"`

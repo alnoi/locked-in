@@ -22,6 +22,7 @@ func TestWriteErrorRedactsDetails(t *testing.T) {
 		{"unknown business code", &Error{Code: "private_business_failure", Status: 400, Message: "private constraint"}, 500, CodeInternal, "Internal error. Please contact support."},
 		{"untrusted message and status", &Error{Code: CodeValidation, Status: 200, Message: "SQL constraint with private data"}, 400, CodeValidation, "Check the request fields and try again."},
 		{"wrapped credentials", fmt.Errorf("Login: %w", ErrInvalidCredentials()), 401, CodeInvalidCredentials, "Incorrect username or password."},
+		{"completed task", ErrTaskCompletedReadOnly(), 409, CodeTaskCompletedReadOnly, "Completed tasks are read-only. Reopen the task to make changes."},
 		{"duplicate login", ErrUsernameTaken(), 409, CodeUsernameTaken, "This username is already taken."},
 		{"unavailable", ErrUnavailable(), 503, CodeUnavailable, "No connection with server. Please try again later."},
 	}
