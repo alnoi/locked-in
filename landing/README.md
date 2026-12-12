@@ -1,6 +1,6 @@
 # TrackIt landing
 
-Лендинг на русском и английском, без сторонних JavaScript-зависимостей. Публичный адрес: https://trackit.day, Mac DMG: https://trackit.day/downloads/TrackIt-macOS.dmg. Лендинг и Mac DMG обновляются автоматически по Git-тегу vX.Y.Z; инструкция: ../docs/macos-releases.md. Конфигурация: ../deploy/landing, инструкция: ../docs/landing-deployment.md.
+Лендинг на русском и английском, без сторонних JavaScript-зависимостей. Публичный адрес: https://trackit.day, Mac DMG: https://trackit.day/downloads/TrackIt-macOS.dmg. Лендинг автоматически обновляется при изменениях landing/ в main; Mac DMG — отдельно по Git-тегу vX.Y.Z. Сайт сохраняет действующую загрузку приложения; Mac-релиз сохраняет текущие тексты сайта. Инструкция: ../docs/macos-releases.md. Конфигурация: ../deploy/landing, инструкция: ../docs/landing-deployment.md.
 
 ```sh
 cd /Users/alan/pets/locked-in/landing
@@ -31,7 +31,7 @@ TRACKIT_MAC_URL=https://example.com/TrackIt.dmg TRACKIT_IOS_URL=https://testflig
 ../apple/scripts/package-macos.sh /path/to/signed/TrackIt.app "$PWD/downloads/TrackIt-macOS.dmg"
 ```
 
-После первого добавления DMG перезапустить локальный сервер, чтобы он обнаружил загрузку. Содержимое — только пакет приложения и ярлык /Applications, пользовательские настройки/данные не включаются. Текущая сборка 0.1 (9), Intel / Apple Silicon, macOS 14+.
+После первого добавления DMG перезапустить локальный сервер, чтобы он обнаружил загрузку. Содержимое — только пакет приложения и ярлык /Applications, пользовательские настройки/данные не включаются. Текущая версия приложения — /downloads/release.json; commit сайта — /site-release.json. Intel / Apple Silicon, macOS 14+.
 
 ## Устройство
 

@@ -88,7 +88,7 @@ jobs:
           mkdir -p landing/downloads
           cp release/TrackIt-macOS.dmg release/TrackIt-macOS.dmg.sha256 release/release.json landing/downloads/
           python3 deploy/landing/test_release.py
-          (cd landing && npm run check && npm run build)
+          (cd landing && npm run check && TRACKIT_SITE_COMMIT="${{ steps.version.outputs.commit }}" npm run build)
           python3 deploy/landing/verify-release.py verify landing "$RELEASE_TAG" "${{ steps.version.outputs.commit }}"
           COPYFILE_DISABLE=1 tar -czf release/landing.tar.gz -C landing server.mjs copy.mjs dist
           (cd release && shasum -a 256 landing.tar.gz > landing.tar.gz.sha256)
@@ -108,6 +108,9 @@ jobs:
             security delete-keychain "$RUNNER_TEMP/trackit-release.keychain-db"
           fi
   deploy:
+    concurrency:
+      group: trackit-landing-production
+      cancel-in-progress: false
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import shutil
 import sys
 import tarfile
 from pathlib import Path
@@ -47,6 +48,54 @@ def verify(directory, tag, commit, previous=None):
     return value
 
 
+def site_manifest(directory, expected_commit=None):
+    directory = Path(directory)
+    value = json.loads((directory / 'dist/site-release.json').read_text())
+    if not re.fullmatch(r'[0-9a-f]{40}', value['commit']):
+        raise ValueError('Invalid landing commit')
+    if expected_commit and value['commit'] != expected_commit:
+        raise ValueError('Landing does not match the requested commit')
+    for name in ['server.mjs', 'copy.mjs', 'dist/index.html', 'dist/styles.css', 'dist/app.js', 'dist/copy.mjs']:
+        if not (directory / name).is_file():
+            raise ValueError('Incomplete landing payload')
+    return value
+
+
+def stage_site(directory, commit, previous):
+    directory, previous = Path(directory), Path(previous)
+    site_manifest(directory, commit)
+    downloads = directory / 'dist/downloads'
+    if downloads.exists():
+        raise ValueError('A site deployment must not supply app downloads')
+    old = manifest(previous)
+    shutil.copytree(previous / 'dist/downloads', downloads)
+    if manifest(directory) != old:
+        raise ValueError('Site deployment changed the app release')
+
+
+def stage_app(directory, tag, commit, previous):
+    directory, previous = Path(directory), Path(previous)
+    verify(directory, tag, commit, previous)
+    # Only the download changes on an app release. Preserve the active website,
+    # which may have received newer content while the Mac build was running.
+    for name in ['server.mjs', 'copy.mjs']:
+        shutil.copy2(previous / name, directory / name)
+    for item in (directory / 'dist').iterdir():
+        if item.name != 'downloads':
+            if item.is_dir():
+                shutil.rmtree(item)
+            else:
+                item.unlink()
+    for item in (previous / 'dist').iterdir():
+        if item.name != 'downloads':
+            target = directory / 'dist' / item.name
+            if item.is_dir():
+                shutil.copytree(item, target)
+            else:
+                shutil.copy2(item, target)
+    manifest(directory)
+
+
 def unpack(archive, target):
     target = Path(target)
     target.mkdir(mode=0o755)
@@ -76,8 +125,14 @@ if __name__ == '__main__':
     command, *args = sys.argv[1:]
     if command == 'unpack':
         unpack(*args)
+    elif command == 'stage-site':
+        stage_site(*args)
+    elif command == 'stage-app':
+        stage_app(*args)
+    elif command == 'verify-site':
+        print(json.dumps(site_manifest(*args)))
     elif command == 'verify':
         value = verify(*args)
         print(f"Verified {value['tag']} ({value['commit']})")
     else:
-        raise SystemExit('Expected unpack or verify')
+        raise SystemExit('Expected unpack, verify, verify-site, stage-site or stage-app')

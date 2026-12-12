@@ -24,6 +24,49 @@ class ReleaseValidationTests(unittest.TestCase):
         (downloads / 'release.json').write_text(json.dumps(value))
         return value
 
+    def site_fixture(self, path, commit):
+        path.mkdir(parents=True, exist_ok=True)
+        (path / 'dist').mkdir(exist_ok=True)
+        for name in ['server.mjs', 'copy.mjs', 'dist/index.html', 'dist/styles.css', 'dist/app.js', 'dist/copy.mjs']:
+            (path / name).write_text('website ' + commit)
+        (path / 'dist/site-release.json').write_text(json.dumps({'commit': commit}))
+
+    def test_site_update_keeps_the_exact_active_app(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            old = self.fixture(root / 'previous')
+            self.site_fixture(root / 'previous', 'a' * 40)
+            self.site_fixture(root / 'site', 'b' * 40)
+            release.stage_site(root / 'site', 'b' * 40, root / 'previous')
+            self.assertEqual(release.manifest(root / 'site'), old)
+            self.assertEqual(release.site_manifest(root / 'site')['commit'], 'b' * 40)
+            self.assertEqual((root / 'site/server.mjs').read_text(), 'website ' + 'b' * 40)
+
+    def test_site_payload_cannot_replace_the_app(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            self.fixture(root / 'previous')
+            self.fixture(root / 'site', tag='v0.2.0')
+            self.site_fixture(root / 'site', 'b' * 40)
+            with self.assertRaisesRegex(ValueError, 'must not supply'):
+                release.stage_site(root / 'site', 'b' * 40, root / 'previous')
+
+    def test_app_update_preserves_newer_published_site(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            self.fixture(root / 'previous')
+            self.site_fixture(root / 'previous', 'b' * 40)
+            new_app = self.fixture(root / 'app', tag='v0.2.0', commit='c' * 40)
+            self.site_fixture(root / 'app', 'c' * 40)
+            release.stage_app(root / 'app', 'v0.2.0', 'c' * 40, root / 'previous')
+            self.assertEqual(release.manifest(root / 'app'), new_app)
+            self.assertEqual(release.site_manifest(root / 'app')['commit'], 'b' * 40)
+            self.assertEqual((root / 'app/dist/app.js').read_text(), 'website ' + 'b' * 40)
+            self.site_fixture(root / 'next-site', 'd' * 40)
+            release.stage_site(root / 'next-site', 'd' * 40, root / 'app')
+            self.assertEqual(release.manifest(root / 'next-site'), new_app)
+            self.assertEqual(release.site_manifest(root / 'next-site')['commit'], 'd' * 40)
+
     def test_correct_release_and_identical_retry(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / 'new'

@@ -9,4 +9,4 @@
 
 - Размещение: отдельный track-it-landing на loopback:4321 за общим Nginx, релизы ~/trackit/landing/releases. Порядок деплоя/отката: ../docs/landing-deployment.md. API и его БД лендинг не меняет.
 
-- Mac CD: ../.github/workflows/macos-release.yml, только vX.Y.Z из main. Лендинг + проверенный universal DMG из одного коммита, checksum/manifest, откат при ошибке; версия в site-config/macRelease. Документация: ../docs/macos-releases.md. Не публиковать iPhone-ссылки и не обещать notarization.
+- CD сайта: ../.github/workflows/landing.yml, main + paths landing/**, deploy/landing/**; сохраняет активный DMG. Mac CD: ../.github/workflows/macos-release.yml, только vX.Y.Z из main; сохраняет активный код/тексты сайта. Общая concurrency trackit-landing-production + серверный deploy.lock. Версия сайта /site-release.json; приложения /downloads/release.json и site-config/macRelease; checksum/manifest и откат при ошибке. Документация: ../docs/macos-releases.md. Не публиковать iPhone-ссылки и не обещать notarization.

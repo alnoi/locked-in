@@ -17,7 +17,7 @@ const macRelease = await readFile(join(root, 'downloads', 'release.json'), 'utf8
 const validLanguage = language => ['ru', 'en'].includes(language);
 const downloads = Object.fromEntries(['mac', 'ios'].map(platform => { const raw = process.env['TRACKIT_' + platform.toUpperCase() + '_URL']; try { const url = new URL(raw); return [platform, url.protocol === 'https:' ? url.href : null]; } catch { return [platform, platform === 'mac' && localMacAvailable ? '/downloads/TrackIt-macOS.dmg' : null]; } }));
 const escape = text => String(text).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.mjs':'text/javascript; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.ttf':'font/ttf', '.txt':'text/plain; charset=utf-8' };
+const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.mjs':'text/javascript; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.ttf':'font/ttf', '.txt':'text/plain; charset=utf-8', '.json':'application/json; charset=utf-8' };
 const cache = new Map();
 const inflight = new Map();
 function privateIP(ip) { return !isIP(ip) || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(ip) || ip === '::1' || /^(fc|fd|fe80)/i.test(ip); }
@@ -83,7 +83,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     // Only public source assets are served; runtime files and configuration stay private.
-    if (pathname !== '/' && pathname !== '/index.html' && !['/styles.css','/app.js','/copy.mjs'].includes(pathname) && !pathname.startsWith('/assets/')) { res.writeHead(404); res.end('Not found'); return; }
+    if (pathname !== '/' && pathname !== '/index.html' && !['/styles.css','/app.js','/copy.mjs','/site-release.json'].includes(pathname) && !pathname.startsWith('/assets/')) { res.writeHead(404); res.end('Not found'); return; }
     const file = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
     if (!file.startsWith(root.endsWith(sep) ? root : root + sep)) {res.writeHead(404);res.end('Not found');return;}
     if (!(await stat(file)).isFile()) {res.writeHead(404);res.end('Not found');return;}
@@ -102,7 +102,7 @@ const server = createServer(async (req, res) => {
       res.setHeader('Content-Language',language);
       res.setHeader('Cache-Control','private, no-store');
       res.setHeader('Vary','Accept-Language, Cookie');
-    } else res.setHeader('Cache-Control',production?'public, max-age=3600':'no-store');
+    } else res.setHeader('Cache-Control',pathname === '/site-release.json' ? 'no-cache' : production?'public, max-age=3600':'no-store');
     res.setHeader('Content-Type',mime[extname(file)] || 'application/octet-stream');
     res.writeHead(200);
     res.end(req.method === 'HEAD' ? undefined : content);

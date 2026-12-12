@@ -1,0 +1,64 @@
+name: Landing deploy
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'landing/**'
+      - 'deploy/landing/**'
+      - '.github/workflows/landing.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: trackit-landing-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # Read main after acquiring the deployment lock: a queued job must
+          # not restore older content after a newer push.
+          ref: main
+          persist-credentials: false
+      - name: Check and build only the website
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          commit=$(git rev-parse HEAD)
+          printf 'SITE_COMMIT=%s\n' "$commit" >> "$GITHUB_ENV"
+          python3 deploy/landing/test_release.py
+          (cd landing && npm run check && TRACKIT_SITE_COMMIT="$commit" TRACKIT_SKIP_DOWNLOADS=1 npm run build)
+          python3 deploy/landing/verify-release.py verify-site landing "$commit"
+          mkdir payload
+          tar -czf payload/landing.tar.gz -C landing server.mjs copy.mjs dist
+          (cd payload && sha256sum landing.tar.gz > landing.tar.gz.sha256)
+          cp deploy/landing/deploy.sh deploy/landing/verify-release.py deploy/landing/compose.yaml payload/
+      - name: Deploy website while preserving the active Mac release
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$DEPLOY_USER" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ && "$DEPLOY_PORT" =~ ^[0-9]+$ ]]
+          [[ "$SITE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          ssh_directory=$(mktemp -d)
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_directory/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_directory/known_hosts"
+          options=(-i "$ssh_directory/key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_directory/known_hosts" -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+          remote="$DEPLOY_USER@$DEPLOY_HOST"
+          incoming="trackit/landing/incoming/site-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'rm -rf "$ssh_directory"' EXIT
+          ssh "${options[@]}" -p "$DEPLOY_PORT" "$remote" "umask 022; mkdir -p '$incoming'"
+          scp "${options[@]}" -P "$DEPLOY_PORT" payload/landing.tar.gz payload/landing.tar.gz.sha256 payload/deploy.sh payload/verify-release.py payload/compose.yaml "$remote:$incoming/"
+          ssh "${options[@]}" -p "$DEPLOY_PORT" "$remote" "bash '$incoming/deploy.sh' site '$SITE_COMMIT'"
+          ssh "${options[@]}" -p "$DEPLOY_PORT" "$remote" "rm -rf '$incoming'"
