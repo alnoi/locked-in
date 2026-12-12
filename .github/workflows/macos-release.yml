@@ -1,0 +1,165 @@
+name: Mac release
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing main tag to release (vX.Y.Z)'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: trackit-mac-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    environment: production
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      commit: ${{ steps.version.outputs.commit }}
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release tag and source
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          commit=$(git rev-parse HEAD)
+          [[ "$(git rev-list -n 1 "$RELEASE_TAG")" == "$commit" ]]
+          git merge-base --is-ancestor "$commit" origin/main
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'This tag already has a published release. Create a new version.' >&2
+            exit 1
+          fi
+          printf 'tag=%s\ncommit=%s\n' "$RELEASE_TAG" "$commit" >> "$GITHUB_OUTPUT"
+          xcodebuild -version
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+        with:
+          version: '0.9.16'
+      - name: Import signing identity into temporary keychain
+        shell: bash
+        env:
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          : "${MACOS_CERTIFICATE_BASE64:?Missing signing certificate secret}"
+          : "${MACOS_CERTIFICATE_PASSWORD:?Missing certificate password secret}"
+          keychain="$RUNNER_TEMP/trackit-release.keychain-db"
+          certificate="$RUNNER_TEMP/trackit-release.p12"
+          keychain_password=$(openssl rand -hex 32)
+          echo "::add-mask::$keychain_password"
+          python3 -c 'import base64,os,pathlib; pathlib.Path(os.environ["RUNNER_TEMP"],"trackit-release.p12").write_bytes(base64.b64decode(os.environ["MACOS_CERTIFICATE_BASE64"],validate=True))'
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$certificate" -P "$MACOS_CERTIFICATE_PASSWORD" -k "$keychain" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain"
+          rm -f "$certificate"
+          printf 'MACOS_KEYCHAIN=%s\n' "$keychain" >> "$GITHUB_ENV"
+      - name: Build, sign and verify universal DMG
+        shell: bash
+        env:
+          MACOS_SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
+        run: |
+          set -Eeuo pipefail
+          bash apple/scripts/release-macos.sh "$RELEASE_TAG" "$((10000 + GITHUB_RUN_NUMBER))" "$GITHUB_WORKSPACE/release"
+      - name: Build landing with the exact release
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p landing/downloads
+          cp release/TrackIt-macOS.dmg release/TrackIt-macOS.dmg.sha256 release/release.json landing/downloads/
+          python3 deploy/landing/test_release.py
+          (cd landing && npm run check && npm run build)
+          python3 deploy/landing/verify-release.py verify landing "$RELEASE_TAG" "${{ steps.version.outputs.commit }}"
+          COPYFILE_DISABLE=1 tar -czf release/landing.tar.gz -C landing server.mjs copy.mjs dist
+          (cd release && shasum -a 256 landing.tar.gz > landing.tar.gz.sha256)
+          cp deploy/landing/deploy.sh deploy/landing/verify-release.py deploy/landing/compose.yaml release/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-release
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove signing material
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/trackit-release.p12"
+          if [[ -f "$RUNNER_TEMP/trackit-release.keychain-db" ]]; then
+            security delete-keychain "$RUNNER_TEMP/trackit-release.keychain-db"
+          fi
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: mac-release
+          path: release
+      - name: Deploy landing and verified download
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$DEPLOY_USER" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ && "$DEPLOY_PORT" =~ ^[0-9]+$ ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RELEASE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          ssh_directory=$(mktemp -d)
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_directory/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_directory/known_hosts"
+          options=(-i "$ssh_directory/key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_directory/known_hosts" -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+          remote="$DEPLOY_USER@$DEPLOY_HOST"
+          incoming="trackit/landing/incoming/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'rm -rf "$ssh_directory"' EXIT
+          ssh "${options[@]}" -p "$DEPLOY_PORT" "$remote" "umask 022; mkdir -p '$incoming'"
+          scp "${options[@]}" -P "$DEPLOY_PORT" release/landing.tar.gz release/landing.tar.gz.sha256 release/deploy.sh release/verify-release.py release/compose.yaml "$remote:$incoming/"
+          ssh "${options[@]}" -p "$DEPLOY_PORT" "$remote" "bash '$incoming/deploy.sh' '$RELEASE_TAG' '$RELEASE_COMMIT'"
+          ssh "${options[@]}" -p "$DEPLOY_PORT" "$remote" "rm -rf '$incoming'"
+  publish:
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: mac-release
+          path: release
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -Eeuo pipefail
+          printf '%s\n' 'Universal Mac build: Apple Silicon and Intel, macOS 14+.' '' 'Download: https://trackit.day/downloads/TrackIt-macOS.dmg' '' 'This beta uses Apple Development signing and is not notarized. macOS may warn or block opening.' > release/notes.md
+          gh release create "$RELEASE_TAG" release/TrackIt-macOS.dmg release/TrackIt-macOS.dmg.sha256 release/release.json --verify-tag --title "TrackIt ${RELEASE_TAG#v}" --notes-file release/notes.md --latest

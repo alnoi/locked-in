@@ -8,5 +8,5 @@
 - DNS: A @ → 78.17.64.41, CNAME www → trackit.day. Парковочные записи Porkbun для этих имён заменяются. www перенаправляется на корень после включения сертификата на оба имени.
 - Сертификат Let's Encrypt trackit-landing отделён от API; webroot общий ~/trackit/edge/webroot. Уже установленный edge/renew.sh продлевает оба сертификата по cron и перезагружает Nginx. Не менять bind-mounted nginx.conf через rename: записывать содержимое в существующий файл.
 - Конфигурация Nginx: deploy/edge/nginx.conf.template. Перед reload — nginx -t. На лендинг распространяются существующие лимиты запросов/соединений и временные баны; недоступность Node не раскрывает внутреннюю ошибку.
-- Проверки: HTTPS /?lang=ru и /?lang=en, сохранённый выбор языка, API /readyz, загрузка /downloads/TrackIt-macOS.dmg с совпадающей SHA-256, certbot renew --dry-run. Текущая сборка Mac — 0.1 (9), Intel / Apple Silicon, без notarization.
-- CI/CD лендинга не настроен; деплой выполнен по запросу пользователя. Коммиты и push отдельно не выполняются.
+- Проверки: HTTPS /?lang=ru и /?lang=en, сохранённый выбор языка, API /readyz, загрузка /downloads/TrackIt-macOS.dmg с совпадающей SHA-256, certbot renew --dry-run. Mac-сборка universal, без notarization; текущая версия — /downloads/release.json.
+- Mac-релиз и лендинг обновляются workflow macos-release.yml по Git-тегу vX.Y.Z. Инструкция и настройка secrets: macos-releases.md. Обычный push main не выпускает Mac-релиз.

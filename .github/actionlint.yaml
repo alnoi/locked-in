@@ -1,0 +1,5 @@
+# GitHub-hosted Xcode 27 is documented in actions/runner-images. actionlint's
+# built-in runner-label list has not yet been updated for this image.
+self-hosted-runner:
+  labels:
+    - xcode-27

@@ -1,6 +1,6 @@
 # TrackIt landing
 
-Лендинг на русском и английском, без сторонних JavaScript-зависимостей. Публичный адрес: https://trackit.day, Mac DMG: https://trackit.day/downloads/TrackIt-macOS.dmg. Повторный деплой — по запросу, автоматически не публикуется. Конфигурация: ../deploy/landing, инструкция: ../docs/landing-deployment.md.
+Лендинг на русском и английском, без сторонних JavaScript-зависимостей. Публичный адрес: https://trackit.day, Mac DMG: https://trackit.day/downloads/TrackIt-macOS.dmg. Лендинг и Mac DMG обновляются автоматически по Git-тегу vX.Y.Z; инструкция: ../docs/macos-releases.md. Конфигурация: ../deploy/landing, инструкция: ../docs/landing-deployment.md.
 
 ```sh
 cd /Users/alan/pets/locked-in/landing

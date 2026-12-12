@@ -13,6 +13,7 @@ const port = Number(process.env.PORT || 4321);
 const host = process.env.HOST || '127.0.0.1';
 const localMacPath = join(root, 'downloads', 'TrackIt-macOS.dmg');
 const localMacAvailable = await stat(localMacPath).then(file => file.isFile()).catch(() => false);
+const macRelease = await readFile(join(root, 'downloads', 'release.json'), 'utf8').then(JSON.parse).then(value => localMacAvailable && /^\d+\.\d+\.\d+$/.test(value.version) ? { version: value.version, build: value.build } : null).catch(() => null);
 const validLanguage = language => ['ru', 'en'].includes(language);
 const downloads = Object.fromEntries(['mac', 'ios'].map(platform => { const raw = process.env['TRACKIT_' + platform.toUpperCase() + '_URL']; try { const url = new URL(raw); return [platform, url.protocol === 'https:' ? url.href : null]; } catch { return [platform, platform === 'mac' && localMacAvailable ? '/downloads/TrackIt-macOS.dmg' : null]; } }));
 const escape = text => String(text).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -65,17 +66,20 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const pathname = decodeURIComponent(url.pathname);
     if (pathname === '/healthz') { res.writeHead(204); res.end(); return; }
-    if (pathname === '/downloads/TrackIt-macOS.dmg') {
-      const image = await stat(localMacPath);
+    const downloadFiles = { '/downloads/TrackIt-macOS.dmg': ['TrackIt-macOS.dmg', 'application/x-apple-diskimage'], '/downloads/release.json': ['release.json', 'application/json; charset=utf-8'], '/downloads/TrackIt-macOS.dmg.sha256': ['TrackIt-macOS.dmg.sha256', 'text/plain; charset=utf-8'] };
+    if (Object.hasOwn(downloadFiles, pathname)) {
+      const [name, contentType] = downloadFiles[pathname];
+      const path = join(root, 'downloads', name);
+      const image = await stat(path);
       if (!image.isFile()) { res.writeHead(404); res.end('Not found'); return; }
       res.writeHead(200, {
-        'Content-Type': 'application/x-apple-diskimage',
-        'Content-Disposition': 'attachment; filename="TrackIt-macOS.dmg"',
+        'Content-Type': contentType,
+        ...(name.endsWith('.dmg') ? { 'Content-Disposition': 'attachment; filename="TrackIt-macOS.dmg"' } : {}),
         'Content-Length': image.size,
         'Cache-Control': 'no-cache'
       });
       if (req.method === 'HEAD') res.end();
-      else await pipeline(createReadStream(localMacPath), res);
+      else await pipeline(createReadStream(path), res);
       return;
     }
     // Only public source assets are served; runtime files and configuration stay private.
@@ -93,7 +97,7 @@ const server = createServer(async (req, res) => {
         .replace(/(<meta name="description" content=")[^"]*/, '$1'+escape(t.description))
         .replace(/(<meta property="og:title" content=")[^"]*/, '$1'+escape(t.title))
         .replace(/(<meta property="og:description" content=")[^"]*/, '$1'+escape(t.description))
-        .replace(/(<script id="site-config" type="application\/json">)[\s\S]*?(<\/script>)/, (_,open,close)=>open+JSON.stringify({language,downloads}).replace(/</g,'\\u003c')+close)
+        .replace(/(<script id="site-config" type="application\/json">)[\s\S]*?(<\/script>)/, (_,open,close)=>open+JSON.stringify({language,downloads,macRelease}).replace(/</g,'\\u003c')+close)
         .replace(/<([a-z][a-z0-9]*)\b([^>]*\bdata-i18n="([^"]+)"[^>]*)>[\s\S]*?<\/\1>/gi, (match,tag,attrs,key)=>t[key] ? '<'+tag+attrs+'>'+escape(t[key])+'</'+tag+'>' : match);
       res.setHeader('Content-Language',language);
       res.setHeader('Cache-Control','private, no-store');

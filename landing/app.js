@@ -34,6 +34,7 @@ function translate(nextLanguage, persist = false) {
   const available = ['mac', 'ios'].every(platform => config.downloads[platform]);
   $('.release-notice').hidden = available;
   if (config.downloads.mac && !config.downloads.ios) $('.release-notice').textContent = t.macReadyNotice;
+  if (config.macRelease?.version && config.downloads.mac === '/downloads/TrackIt-macOS.dmg') $('[data-i18n="downloadMeta"]').textContent += ' · v' + config.macRelease.version;
   $('.mac-beta-note').hidden = config.downloads.mac !== '/downloads/TrackIt-macOS.dmg';
   if (persist) {
     try { localStorage.setItem('trackit-language', language); } catch {}
