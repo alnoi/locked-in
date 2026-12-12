@@ -17,6 +17,9 @@ func (u *UseCase) constrainProjectChildren(ctx context.Context, scope *uuid.UUID
 		return err
 	}
 	for _, child := range children {
+		if child.Completed {
+			continue
+		}
 		constrained, err := domain.ConstrainProjectDeadline(child, parent)
 		if err != nil {
 			return err

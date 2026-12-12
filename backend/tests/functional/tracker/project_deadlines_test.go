@@ -48,9 +48,13 @@ func TestProjectDeadlines(t *testing.T) {
 			if !matchesDeadline(own[tt.earlyField], tt.earlyDeadline, tt.earlyField) || own["updatedAt"] != unchanged {
 				t.Fatalf("valid child changed=%v", own)
 			}
-			f.request(t, "POST", "/tasks/"+id+"/complete", nil, 200)
+			done := f.request(t, "POST", "/tasks/"+id+"/complete", nil, 200)
 			f.request(t, "PATCH", "/tasks/"+project, map[string]any{tt.projectField: tt.shorter}, 200)
-			for _, childID := range []string{id, ownID} {
+			completed := f.request(t, "GET", "/tasks/"+id, nil, 200)
+			if !matchesDeadline(completed[tt.projectField], tt.projectDeadline, tt.projectField) || completed["updatedAt"] != done["updatedAt"] {
+				t.Fatalf("completed child changed=%v", completed)
+			}
+			for _, childID := range []string{ownID} {
 				child := f.request(t, "GET", "/tasks/"+childID, nil, 200)
 				if !matchesDeadline(child[tt.projectField], tt.shorter, tt.projectField) {
 					t.Fatalf("not bounded=%v", child)
@@ -144,7 +148,7 @@ func TestProjectDeadlineMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = provider.DownTo(context.Background(), 20); err != nil {
+			if _, err = provider.DownTo(context.Background(), 33); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = pool.Exec(context.Background(), "UPDATE tasks SET deadline_date=NULL WHERE id=@id", pgx.NamedArgs{"id": missing}); err != nil {
@@ -166,7 +170,7 @@ func TestProjectDeadlineMigration(t *testing.T) {
 			if preserved["deadlineDate"] != early["deadlineDate"] || preserved["updatedAt"] != early["updatedAt"] {
 				t.Fatalf("valid date rewritten=%v", preserved)
 			}
-			sql, err := os.ReadFile(filepath.Join(f.settings.MigrationsPath, "00021_constrain_project_task_deadlines.sql"))
+			sql, err := os.ReadFile(filepath.Join(f.settings.MigrationsPath, "00034_constrain_project_task_deadlines.sql"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -174,7 +178,7 @@ func TestProjectDeadlineMigration(t *testing.T) {
 			if _, err = pool.Exec(context.Background(), up); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = provider.DownTo(context.Background(), 20); err != nil {
+			if _, err = provider.DownTo(context.Background(), 33); err != nil {
 				t.Fatal(err)
 			}
 			preserved = f.request(t, "GET", "/tasks/"+missing, nil, 200)

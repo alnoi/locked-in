@@ -17,6 +17,7 @@ WHERE
   child.parent_id = parent.id
   AND child.owner_id = parent.owner_id
   AND owner.id = child.owner_id
+  AND child.completed = FALSE
   AND child.deleted_at IS NULL
   AND parent.deleted_at IS NULL
   AND parent.parent_id IS NULL
@@ -47,7 +48,7 @@ WHERE
     FROM
       goose_db_version
     WHERE
-      version_id = 21
+      version_id = 34
       AND is_applied
   );
 

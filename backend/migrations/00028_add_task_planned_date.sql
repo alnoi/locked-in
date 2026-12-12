@@ -5,9 +5,9 @@ ADD COLUMN IF NOT EXISTS planned_date date;
 -- +goose StatementBegin
 DO $$
 BEGIN
- IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'check_tasks_planning_kind' AND conrelid = 'tasks'::regclass) THEN
-   ALTER TABLE tasks ADD CONSTRAINT check_tasks_planning_kind CHECK (planned_date IS NULL OR planned_at IS NULL) NOT VALID;
- END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'check_tasks_planning_kind' AND conrelid = 'tasks'::regclass) THEN
+    ALTER TABLE tasks ADD CONSTRAINT check_tasks_planning_kind CHECK (planned_date IS NULL OR planned_at IS NULL) NOT VALID;
+  END IF;
 END;
 $$;
 
