@@ -73,8 +73,9 @@ public enum TrackerRules {
   public static func validate(_ input: BoardInput, id: UUID?, in snapshot: Snapshot) throws {
     try name(input.name)
     try tags(input.tagIDs, in: snapshot)
+    try tags(input.excludedInheritedTagIDs ?? [], in: snapshot)
     if input.parentID == nil {
-      if !input.tagIDs.isEmpty || input.filterCompleted != nil {
+      if !input.tagIDs.isEmpty || !(input.excludedInheritedTagIDs ?? []).isEmpty || input.filterCompleted != nil {
         throw TrackerError.validation("Фильтры доступны для дочерних досок.")
       }
       return
@@ -132,12 +133,17 @@ public enum TrackerRules {
     var id = boardID
     var seen = Set<UUID>()
     var tags = Set<UUID>()
+    var chain: [BoardRecord] = []
     var completed = Set<Bool>()
     while seen.insert(id).inserted {
       guard let board = snapshot.boards.first(where: { $0.id == id }) else { return nil }
-      tags.formUnion(board.tagIDs)
+      chain.append(board)
       if let value = board.filterCompleted { completed.insert(value) }
       guard let parentID = board.parentID else {
+        for item in chain.reversed() {
+          tags.subtract(item.excludedInheritedTagIDs ?? [])
+          tags.formUnion(item.tagIDs)
+        }
         return Selection(
           rootID: board.isGeneral ? nil : board.id, tagIDs: tags, completed: completed)
       }

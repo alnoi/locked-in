@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ProfilePreferences {
-  private static let keys = ["trackit.appearance", "trackit.accentColor", "trackit.sidebar.collapsedBoards",
+  private static let keys = ["trackit.appearance", "trackit.accentColor", "trackit.customAccentColor", "trackit.sidebar.collapsedBoards",
     "trackit.workday.start", "trackit.workday.end", "reminderDateOnlyMinutes", "taskReminderSnoozes"]
   public static func migrateLegacy(settings: ConnectionSettings, defaults: UserDefaults = .standard) {
     guard settings.hasLegacyProfileData, let userID = settings.accountID else { return }

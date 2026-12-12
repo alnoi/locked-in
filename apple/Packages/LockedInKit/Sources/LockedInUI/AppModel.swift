@@ -43,6 +43,7 @@ public final class AppModel {
   @ObservationIgnored private var widgetObserver: WidgetCommandObserver?
   private var started = false
   private var refreshing = false
+  @ObservationIgnored private var scheduledSyncTask: Task<Void, Never>?
   var mutationRevision = 0
   var customScripts: [CustomScriptDefinition] = []
   var customScriptRuns: [CustomScriptRunReport] = []
@@ -130,6 +131,8 @@ public final class AppModel {
   }
   public func refresh() async {
     guard !refreshing, !isMutating, let repository else { return }
+    scheduledSyncTask?.cancel()
+    scheduledSyncTask = nil
     refreshing = true
     isLoading = !hasLoaded
     let revision = mutationRevision
@@ -164,6 +167,24 @@ public final class AppModel {
       if !hasLoaded { errorMessage = friendly(error) }
       else { syncWarning = friendly(error) }
       if hasLoaded { await importWidgetCreations() }
+    }
+  }
+  private func scheduleSync() {
+    scheduledSyncTask?.cancel()
+    let source = settings.identity
+    scheduledSyncTask = Task { @MainActor [weak self] in
+      do { try await Task.sleep(for: .seconds(2)) } catch { return }
+      guard let self, !Task.isCancelled, self.settings.identity == source,
+        !self.needsAuthentication else { return }
+      self.scheduledSyncTask = nil
+      await self.refresh()
+    }
+  }
+  func refreshInBackground() async {
+    guard !needsAuthentication else { return }
+    if isOffline || !unsyncedTaskIDs.isEmpty || hasPendingTaskOrder
+      || lastRefresh.map({ Date.now.timeIntervalSince($0) >= 30 }) != false {
+      await refresh()
     }
   }
   private func receiveSyncStatus(_ status: TaskSyncStatus) {
@@ -282,7 +303,7 @@ public final class AppModel {
     defer {
       if mutationWaiters.isEmpty {
         isMutating = false
-        if settings.mode == .server { Task { await self.refresh() } }
+        if settings.mode == .server { scheduleSync() }
       } else {
         mutationWaiters.removeFirst().resume()
       }
@@ -328,7 +349,7 @@ public final class AppModel {
     defer {
       if mutationWaiters.isEmpty {
         isMutating = false
-        if settings.mode == .server { Task { await self.refresh() } }
+        if settings.mode == .server { scheduleSync() }
       } else { mutationWaiters.removeFirst().resume() }
     }
     guard customScriptScopeKey == scope, !needsAuthentication, !actionHistory.isUndoing,
@@ -505,7 +526,7 @@ public final class AppModel {
         guard self.settings.identity == source, self.snapshot.user.id == userID else { return }
         if let sync = ordering as? OfflineTaskRepository { self.receiveSyncStatus(await sync.status()) }
         self.cacheSnapshot()
-        Task { await self.refresh() }
+        self.scheduleSync()
       } catch {
         guard self.settings.identity == source, self.snapshot.user.id == userID else { return }
         self.errorMessage = self.friendly(error)
@@ -618,6 +639,8 @@ public final class AppModel {
   public func friendly(_ error: Error) -> String { UserFacingErrors.message(error) }
 
   func clearProfilePresentation() async {
+    scheduledSyncTask?.cancel()
+    scheduledSyncTask = nil
     let space = settings.identity + ":" + snapshot.user.id.uuidString
     calendarFocus = nil
     repository = nil

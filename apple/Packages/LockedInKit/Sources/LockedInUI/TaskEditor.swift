@@ -12,6 +12,7 @@ struct TaskEditor: View {
   private let originalRecurrence: TaskRecurrence?
   private let draftSave: ((TaskInput) throws -> Void)?
   private let readOnlyOverride: Bool
+  @Environment(\.colorScheme) private var colorScheme
   @Environment(\.dismiss) private var presentationDismiss
   @Environment(\.openURL) private var openURL
   @State private var reminderMode: ReminderMode
@@ -312,7 +313,7 @@ struct TaskEditor: View {
   private func inspectorGroup<Content: View>(@ViewBuilder content: () -> Content) -> some View {
     VStack(alignment: .leading, spacing: 0, content: content)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+      .background(Color.primary.opacity(colorScheme == .light ? 0.025 : 0.045), in: RoundedRectangle(cornerRadius: 14))
   }
   private func inspectorSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content)
     -> some View
@@ -923,7 +924,7 @@ struct TaskInspectorGlass: ViewModifier {
     if #available(macOS 26.0, iOS 26.0, *) {
       #if os(macOS)
       content.glassEffect(
-        .regular.tint(colorScheme == .dark ? Color.black.opacity(0.12) : Color.black.opacity(0.04)),
+        .regular.tint(colorScheme == .dark ? Color.black.opacity(0.12) : Color.black.opacity(0.06)),
         in: RoundedRectangle(cornerRadius: 20))
       #else
       content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))

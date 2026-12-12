@@ -391,8 +391,8 @@ public struct LockedInRootView: View {
     .task {
       await model.start()
       while !Task.isCancelled {
-        do { try await Task.sleep(for: .seconds(model.isOffline || !model.unsyncedTaskIDs.isEmpty || model.hasPendingTaskOrder ? 5 : 30)) } catch { break }
-        await model.refresh()
+        do { try await Task.sleep(for: .seconds(5)) } catch { break }
+        await model.refreshInBackground()
       }
     }
   }

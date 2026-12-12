@@ -26,7 +26,7 @@
         close: { binding.wrappedValue = false }
       )
       .environment(\.locale, locale).environment(\.colorScheme, colorScheme).trackItAccent()
-      context.coordinator.show(content, anchoredTo: view, centered: centered)
+      context.coordinator.show(content, anchoredTo: view, centered: centered, colorScheme: colorScheme)
     }
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.close() }
     @MainActor final class Coordinator: NSObject {
@@ -35,7 +35,7 @@
       var closed: (() -> Void)?
       private var clickMonitor: Any?
       private var outsideMonitor: Any?
-      func show<Content: View>(_ content: Content, anchoredTo anchor: NSView, centered: Bool) {
+      func show<Content: View>(_ content: Content, anchoredTo anchor: NSView, centered: Bool, colorScheme: ColorScheme) {
         guard let parent = anchor.window, let screen = parent.screen else { return }
         let task = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
         let screenBounds = screen.visibleFrame.insetBy(dx: 12, dy: 12)
@@ -63,15 +63,16 @@
         y = max(screenBounds.minY, min(y, screenBounds.maxY - height))
         let arrowY = max(24, min(height - 24, height - (task.midY - y)))
         let body = HStack(spacing: 0) {
-          if !centered && onRight { InspectorArrow(pointsRight: false).fill(.regularMaterial)
+          if !centered && onRight { InspectorPointer(pointsRight: false)
             .frame(width: 12, height: 22).offset(y: arrowY - height / 2) }
           content
-          if !centered && !onRight { InspectorArrow(pointsRight: true).fill(.regularMaterial)
+          if !centered && !onRight { InspectorPointer(pointsRight: true)
             .frame(width: 12, height: 22).offset(y: arrowY - height / 2) }
         }.frame(width: width, height: height)
+          .environment(\.colorScheme, colorScheme)
         let window = InspectorPanel(contentRect: NSRect(x: x, y: y, width: width, height: height),
           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        window.appearance = parent.effectiveAppearance
+        window.appearance = colorScheme == .light ? NSAppearance(named: .aqua) : parent.effectiveAppearance
         window.hidesOnDeactivate = false
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -178,6 +179,7 @@
     override func layout() {
       super.layout()
       guard let layer else { return }
+      layer.backgroundColor = NSColor.clear.cgColor
       // Mask the actual hosting layer, including AppKit/Glass backing layers.
       // A transparent window alone does not exclude those layers outside the card.
       let arrowWidth: CGFloat = centered ? 0 : 12
@@ -206,6 +208,28 @@
   }
   private final class InspectorPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+  }
+  private struct InspectorPointer: View {
+    let pointsRight: Bool
+    @Environment(\.colorScheme) private var colorScheme
+    var body: some View {
+      InspectorArrow(pointsRight: pointsRight).fill(.regularMaterial)
+        .overlay {
+          if colorScheme == .dark {
+            InspectorArrow(pointsRight: pointsRight).fill(.white.opacity(0.10))
+            // Outline only the exposed sides, keeping the join with the card seamless.
+            GeometryReader { geometry in
+              Path { path in
+                let edge: CGFloat = pointsRight ? 0 : geometry.size.width
+                let tip: CGFloat = pointsRight ? geometry.size.width : 0
+                path.move(to: CGPoint(x: edge, y: 0))
+                path.addLine(to: CGPoint(x: tip, y: geometry.size.height / 2))
+                path.addLine(to: CGPoint(x: edge, y: geometry.size.height))
+              }.stroke(.white.opacity(0.22), lineWidth: 0.75)
+            }
+          }
+        }
+    }
   }
   private struct InspectorArrow: Shape {
     let pointsRight: Bool

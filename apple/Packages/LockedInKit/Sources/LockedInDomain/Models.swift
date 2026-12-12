@@ -117,6 +117,7 @@ public struct BoardRecord: Codable, Identifiable, Hashable, Sendable {
   public var parentID: UUID?
   public var filterCompleted: Bool?
   public var tagIDs: [UUID]
+  public var excludedInheritedTagIDs: [UUID]?
   public var createdAt: Date
   public var updatedAt: Date
   public init(id: UUID = UUID(), input: BoardInput, createdAt: Date = .now, code: String? = nil) {
@@ -126,6 +127,7 @@ public struct BoardRecord: Codable, Identifiable, Hashable, Sendable {
     parentID = input.parentID
     filterCompleted = input.filterCompleted
     tagIDs = input.tagIDs
+    excludedInheritedTagIDs = input.excludedInheritedTagIDs
     self.createdAt = createdAt
     updatedAt = .now
   }
@@ -136,18 +138,21 @@ public struct BoardInput: Codable, Sendable {
   public var parentID: UUID?
   public var filterCompleted: Bool?
   public var tagIDs: [UUID]
+  public var excludedInheritedTagIDs: [UUID]?
   public init(
-    name: String = "", parentID: UUID? = nil, filterCompleted: Bool? = nil, tagIDs: [UUID] = []
+    name: String = "", parentID: UUID? = nil, filterCompleted: Bool? = nil, tagIDs: [UUID] = [],
+    excludedInheritedTagIDs: [UUID] = []
   ) {
     self.name = name
     self.parentID = parentID
     self.filterCompleted = filterCompleted
     self.tagIDs = tagIDs
+    self.excludedInheritedTagIDs = excludedInheritedTagIDs
   }
   public init(_ list: BoardRecord) {
     self.init(
       name: list.name, parentID: list.parentID, filterCompleted: list.filterCompleted,
-      tagIDs: list.tagIDs)
+      tagIDs: list.tagIDs, excludedInheritedTagIDs: list.excludedInheritedTagIDs ?? [])
   }
 }
 public struct TaskList: Codable, Identifiable, Hashable, Sendable {

@@ -13,6 +13,8 @@ struct SettingsView: View {
   @State private var scriptRunDetails: CustomScriptRunReport?
   @State private var showScriptManual = false
   @State private var theme: AppTheme
+  @AppStorage(AppAccent.customPreferenceKey) private var savedCustomHex = AppAccent.defaultCustomHex
+  @State private var customHex: String
   @State private var accent: AppAccent
   @State private var workdayStart: Date
   @State private var workdayEnd: Date
@@ -28,6 +30,7 @@ struct SettingsView: View {
 
   init(model: AppModel) {
     self.model = model
+    _customHex = State(initialValue: UserDefaults.standard.string(forKey: AppAccent.customPreferenceKey) ?? AppAccent.defaultCustomHex)
     _accent = State(initialValue: UserDefaults.standard.string(forKey: AppAccent.preferenceKey).flatMap(AppAccent.init) ?? .violet)
     _theme = State(initialValue: UserDefaults.standard.string(forKey: AppTheme.preferenceKey).flatMap(AppTheme.init) ?? .system)
     _workdayStart = State(initialValue: Self.time(WorkdayPreferences.startMinutes))
@@ -86,7 +89,7 @@ struct SettingsView: View {
   private var busy: Bool { working || integrationWorking || model.isLoading }
   private var connectionChanged: Bool { mode != model.settings.mode || address != model.settings.serverAddress }
   private var hasChanges: Bool {
-    theme != savedTheme || accent != savedAccent || Self.minutes(workdayStart) != WorkdayPreferences.startMinutes
+    theme != savedTheme || accent != savedAccent || customHex != savedCustomHex || Self.minutes(workdayStart) != WorkdayPreferences.startMinutes
       || Self.minutes(workdayEnd) != WorkdayPreferences.endMinutes
       || Self.minutes(reminderTime) != ReminderPreferences.dateOnlyMinutes || connectionChanged
   }
@@ -164,7 +167,7 @@ struct SettingsView: View {
         }
       }
       SettingsCard(title: "Цвет темы", caption: "По умолчанию — фиолетовый TrackIt.") {
-        AccentColorSelection(selected: $accent)
+        AccentColorSelection(selected: $accent, customHex: $customHex)
       }
       SettingsCard(title: "Рабочий день", caption: "В конце дня напомним, сколько запланированных задач осталось. Если всё сделано — без уведомления.") {
         SettingsTimeRow(title: "Начало", symbol: "sunrise", value: $workdayStart)
@@ -270,6 +273,7 @@ struct SettingsView: View {
       WorkdayPreferences.endMinutes = Self.minutes(workdayEnd)
       ReminderPreferences.dateOnlyMinutes = Self.minutes(reminderTime)
       savedTheme = theme
+      savedCustomHex = customHex
       savedAccent = accent
       await model.refreshReminders()
       if connectionChanged {

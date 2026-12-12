@@ -33,12 +33,12 @@ struct BoardEditor: View {
                         Text(
                             input.parentID == nil
                                 ? "Основная доска содержит собственные списки задач."
-                                : "Дочерняя доска наследует списки и теги родителя. Выбранные ниже теги дополнительно сужают фильтр.")
+                                : "Дочерняя доска наследует списки родителя. Его теги выбраны по умолчанию — их можно отключить или добавить другие.")
                     }
                 }
                 if input.parentID != nil {
                     Section("Фильтр по тегам · нужны все выбранные") {
-                        TagSelection(tags: model.snapshot.tags, selected: $input.tagIDs)
+                        TagSelection(tags: model.snapshot.tags, selected: selectedTags)
                     }
                     Section("Выполнение") {
                         Picker("Показывать", selection: $completionFilter) {
@@ -55,6 +55,7 @@ struct BoardEditor: View {
                 }
                 if errorMessage != nil { Section { EditorFooter(message: errorMessage) } }
             }.onSubmit { Task { await save() } }.formStyle(.grouped)
+                .onChange(of: input.parentID) { _, _ in input.excludedInheritedTagIDs = [] }
                 .navigationTitle(presentation.boardID == nil ? "Новая доска" : "Настройки доски")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -84,6 +85,19 @@ struct BoardEditor: View {
                 .frame(width: 500, height: 520)
             #endif
     }
+    private var inheritedTags: Set<UUID> {
+        guard let parentID = input.parentID else { return [] }
+        return TrackerRules.selection(for: parentID, snapshot: model.snapshot)?.tagIDs ?? []
+    }
+    private var selectedTags: Binding<[UUID]> {
+        Binding(get: {
+            Array(inheritedTags.subtracting(input.excludedInheritedTagIDs ?? []).union(input.tagIDs))
+        }, set: { selected in
+            let selected = Set(selected)
+            input.excludedInheritedTagIDs = Array(inheritedTags.subtracting(selected))
+            input.tagIDs = Array(selected.subtracting(inheritedTags))
+        })
+    }
     private func save() async {
         guard !saving else { return }
         saving = true
@@ -91,7 +105,7 @@ struct BoardEditor: View {
         var value = input
         value.name = value.name.trimmingCharacters(in: .whitespacesAndNewlines)
         value.filterCompleted = value.parentID == nil || completionFilter == -1 ? nil : completionFilter == 1
-        if value.parentID == nil { value.tagIDs = [] }
+        if value.parentID == nil { value.tagIDs = []; value.excludedInheritedTagIDs = [] }
         do {
             try TrackerRules.validate(value, id: presentation.boardID, in: model.snapshot)
             try await model.mutate(.board(presentation.boardID, value))
