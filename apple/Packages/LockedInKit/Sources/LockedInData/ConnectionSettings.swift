@@ -7,6 +7,7 @@ public enum StorageMode: String, CaseIterable, Identifiable, Codable, Sendable {
     public var title: String { self == .local ? "На устройстве" : "Сервер" }
 }
 public struct ConnectionSettings: Sendable {
+    // Backend configuration: edit this value or set LOCKED_IN_SERVER_URL for development.
     public static let defaultServerAddress = "https://api.trackit.day"
     public var mode: StorageMode
     public var accountID: UUID?
@@ -14,19 +15,12 @@ public struct ConnectionSettings: Sendable {
     public init(mode: StorageMode, serverAddress: String = ConnectionSettings.defaultServerAddress, accountID: UUID? = nil) { self.mode = mode; self.serverAddress = serverAddress; self.accountID = accountID }
     public static var saved: ConnectionSettings { read(defaults: .standard) }
     public static func read(defaults: UserDefaults, environment: [String: String] = ProcessInfo.processInfo.environment) -> ConnectionSettings {
-        #if targetEnvironment(simulator) || os(macOS)
-        let defaultMode: StorageMode = .server
-        #else
-        let defaultMode: StorageMode = .server
-        #endif
-        let mode = defaults.string(forKey: "storageMode").flatMap(StorageMode.init)
-            ?? (environment["LOCKED_IN_SERVER_URL"] == nil ? defaultMode : .server)
-        let address = defaults.string(forKey: "serverAddress") ?? environment["LOCKED_IN_SERVER_URL"] ?? defaultServerAddress
+        let mode = defaults.string(forKey: "storageMode").flatMap(StorageMode.init) ?? .server
+        let address = environment["LOCKED_IN_SERVER_URL"] ?? defaultServerAddress
         return ConnectionSettings(mode: mode, serverAddress: address, accountID: AuthSessionStore.activeUserID(address: address))
     }
     public func save(defaults: UserDefaults = .standard) {
         defaults.set(mode.rawValue, forKey: "storageMode")
-        defaults.set(serverAddress, forKey: "serverAddress")
     }
     public func validatedURL() throws -> URL {
         guard let url = URL(string: serverAddress.trimmingCharacters(in: .whitespacesAndNewlines)), let host = url.host,

@@ -12,16 +12,13 @@ struct AuthenticationView: View {
   @State private var passwordVisible = false
   @State private var confirmationVisible = false
   @State private var emoji = ""
-  @State private var address: String
-  @State private var showServer = false
   @State private var working = false
   @State private var message: String?
   init(model: AppModel) {
     self.model = model
-    _address = State(initialValue: model.settings.serverAddress)
     _username = State(initialValue: UserDefaults.standard.string(forKey: "trackit.auth.lastUsername:" + model.settings.serverAddress) ?? "")
   }
-  private enum Field: Hashable { case username, password, confirmation, server }
+  private enum Field: Hashable { case username, password, confirmation }
   @FocusState private var focusedField: Field?
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -69,7 +66,6 @@ struct AuthenticationView: View {
                   .frame(maxWidth: .infinity, alignment: .leading)
               }
               submitButton
-              serverSettings
             }.padding(geometry.size.width < 560 ? 24 : 34)
               .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28))
               .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Color.primary.opacity(0.07)))
@@ -206,27 +202,6 @@ struct AuthenticationView: View {
         .contentShape(RoundedRectangle(cornerRadius: 16))
     }.buttonStyle(.plain).disabled(unavailable).keyboardShortcut(.defaultAction)
   }
-  private var serverSettings: some View {
-    VStack(spacing: 12) {
-      Button {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { showServer.toggle() }
-      } label: {
-        HStack(spacing: 6) {
-          Text("Сервер").font(.system(size: 12, weight: .medium))
-          Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
-            .rotationEffect(.degrees(showServer ? 180 : 0))
-          Spacer(minLength: 10)
-          Text(address).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-        }.foregroundStyle(.secondary).contentShape(Rectangle())
-      }.buttonStyle(.plain)
-      if showServer {
-        inputField("Адрес сервера", symbol: "network", field: .server) {
-          TextField("https://…", text: $address).autocorrectionDisabled()
-            .focused($focusedField, equals: .server)
-        }.transition(.opacity)
-      }
-    }
-  }
   private func submit() {
     guard !working else { return }
     message = nil
@@ -240,7 +215,7 @@ struct AuthenticationView: View {
       defer { working = false }
       do {
         try await model.authenticate(username: username.trimmingCharacters(in: .whitespacesAndNewlines),
-          password: password, registering: registering, emoji: emoji, address: address.trimmingCharacters(in: .whitespacesAndNewlines))
+          password: password, registering: registering, emoji: emoji, address: model.settings.serverAddress)
         password = ""; confirmation = ""
       } catch { message = model.friendly(error) }
     }

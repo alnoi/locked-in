@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-  case general, notifications, extensions, shortcuts, connection
+  case general, notifications, extensions, shortcuts
   var id: Self { self }
   var title: String {
     switch self {
@@ -9,7 +9,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case .notifications: "Уведомления"
     case .extensions: "Расширения"
     case .shortcuts: "Сочетания клавиш"
-    case .connection: "Подключение"
     }
   }
   var symbol: String {
@@ -18,7 +17,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case .notifications: "bell.badge"
     case .extensions: "puzzlepiece.extension"
     case .shortcuts: "command"
-    case .connection: "network"
     }
   }
   var subtitle: String {
@@ -27,7 +25,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case .notifications: "Нужное напоминание в нужный момент."
     case .extensions: "Твои источники задач. На твоём устройстве."
     case .shortcuts: "Меньше кликов. Больше сделанного."
-    case .connection: "Где живут и синхронизируются твои планы."
     }
   }
 }

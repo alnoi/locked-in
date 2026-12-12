@@ -19,14 +19,10 @@ struct SettingsView: View {
   @State private var workdayStart: Date
   @State private var workdayEnd: Date
   @State private var reminderTime: Date
-  @State private var mode: StorageMode
-  @State private var address: String
   @State private var message: String?
   @State private var testMessage: String?
   @State private var sendingTest = false
   @State private var working = false
-  @State private var pinging = false
-  @State private var pingSucceeded: Bool?
 
   init(model: AppModel) {
     self.model = model
@@ -36,8 +32,6 @@ struct SettingsView: View {
     _workdayStart = State(initialValue: Self.time(WorkdayPreferences.startMinutes))
     _workdayEnd = State(initialValue: Self.time(WorkdayPreferences.endMinutes))
     _reminderTime = State(initialValue: Self.time(ReminderPreferences.dateOnlyMinutes))
-    _mode = State(initialValue: model.settings.mode)
-    _address = State(initialValue: model.settings.serverAddress)
   }
 
   var body: some View {
@@ -87,11 +81,10 @@ struct SettingsView: View {
   }
 
   private var busy: Bool { working || integrationWorking || model.isLoading }
-  private var connectionChanged: Bool { mode != model.settings.mode || address != model.settings.serverAddress }
   private var hasChanges: Bool {
     theme != savedTheme || accent != savedAccent || customHex != savedCustomHex || Self.minutes(workdayStart) != WorkdayPreferences.startMinutes
       || Self.minutes(workdayEnd) != WorkdayPreferences.endMinutes
-      || Self.minutes(reminderTime) != ReminderPreferences.dateOnlyMinutes || connectionChanged
+      || Self.minutes(reminderTime) != ReminderPreferences.dateOnlyMinutes
   }
   private var sidebar: some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -142,7 +135,6 @@ struct SettingsView: View {
             IntegrationTokenSettings(model: model, working: $integrationWorking)
             CustomScriptsSettings(model: model)
           case .shortcuts: ShortcutGuide()
-          case .connection: connectionSettings
           }
         }.disabled(working)
       }.frame(maxWidth: .infinity, alignment: .leading).padding(26)
@@ -196,49 +188,6 @@ struct SettingsView: View {
       }
     }
   }
-  private var connectionSettings: some View {
-    VStack(spacing: 24) {
-      SettingsCard(title: "Сервер", caption: "Проверка соединения не меняет адрес. Чтобы применить изменения, нажми «Сохранить».") {
-        TextField("https://…", text: $address).textFieldStyle(.plain).font(.system(size: 13, design: .monospaced))
-          .padding(12).background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-          .autocorrectionDisabled().onSubmit { Task { await saveSettings() } }
-          .onChange(of: address) { _, _ in pingSucceeded = nil }
-        HStack(spacing: 10) {
-          Button("Установить соединение", action: ping).buttonStyle(.bordered).disabled(pinging || working)
-          if pinging { ProgressView().controlSize(.small) }
-          if let pingSucceeded {
-            Label(pingSucceeded ? "success" : "fail", systemImage: pingSucceeded ? "checkmark.circle.fill" : "xmark.circle.fill")
-              .font(.system(size: 12, weight: .medium)).foregroundStyle(pingSucceeded ? Color.green : Color.red)
-          }
-        }
-      }
-      SettingsCard(title: "Синхронизация") {
-        Label(model.settings.mode == .local ? "Данные на этом устройстве" : model.isOffline ? "Нет связи с сервером" : "Подключено к серверу",
-          systemImage: model.settings.mode == .local ? "internaldrive" : model.isOffline ? "wifi.slash" : "checkmark.icloud")
-          .font(.system(size: 13))
-        if let date = model.lastRefresh {
-          LabeledContent("Последнее обновление", value: date.formatted(date: .omitted, time: .shortened))
-            .font(.caption).foregroundStyle(.secondary)
-        }
-        Text("Задачи можно менять без сети — изменения отправятся при подключении. Для досок, списков и тегов нужна связь.")
-          .font(.caption).foregroundStyle(.secondary)
-      }
-      SettingsCard(title: "Дополнительно") {
-        DisclosureGroup("Хранение и перенос данных") {
-          VStack(alignment: .leading, spacing: 14) {
-            Picker("Хранение", selection: $mode) {
-              ForEach(StorageMode.allCases) { Text($0.title).tag($0) }
-            }.pickerStyle(.segmented)
-            Text("Режим «На устройстве» — отдельное пространство без серверного аккаунта. Смена режима не переносит и не удаляет задачи.")
-              .font(.caption).foregroundStyle(.secondary)
-            if model.legacySource != nil {
-              Button("Импортировать задачи первой версии", action: importLegacy).disabled(!model.canEdit || working)
-            }
-          }.padding(.top, 12)
-        }.font(.system(size: 13))
-      }
-    }
-  }
   private var footer: some View {
     HStack(spacing: 12) {
       if let message {
@@ -268,35 +217,14 @@ struct SettingsView: View {
     working = true
     message = nil
     defer { working = false }
-    do {
-      WorkdayPreferences.startMinutes = Self.minutes(workdayStart)
-      WorkdayPreferences.endMinutes = Self.minutes(workdayEnd)
-      ReminderPreferences.dateOnlyMinutes = Self.minutes(reminderTime)
-      savedTheme = theme
-      savedCustomHex = customHex
-      savedAccent = accent
-      await model.refreshReminders()
-      if connectionChanged {
-        try await model.connect(ConnectionSettings(mode: mode, serverAddress: address,
-          accountID: AuthSessionStore.activeUserID(address: address)))
-      }
-      dismiss()
-    } catch { message = model.friendly(error) }
-  }
-  private func ping() {
-    let target = address
-    pinging = true
-    pingSucceeded = nil
-    message = nil
-    Task {
-      defer { pinging = false }
-      do {
-        try await AuthenticationClient(address: target).ping()
-        if address == target { pingSucceeded = true }
-      } catch {
-        if address == target { pingSucceeded = false; message = model.friendly(error) }
-      }
-    }
+    WorkdayPreferences.startMinutes = Self.minutes(workdayStart)
+    WorkdayPreferences.endMinutes = Self.minutes(workdayEnd)
+    ReminderPreferences.dateOnlyMinutes = Self.minutes(reminderTime)
+    savedTheme = theme
+    savedCustomHex = customHex
+    savedAccent = accent
+    await model.refreshReminders()
+    dismiss()
   }
   private func sendTest() {
     sendingTest = true
@@ -307,16 +235,6 @@ struct SettingsView: View {
         try await model.alertScheduler.sendTestNotification()
         testMessage = "Тестовое уведомление придёт через 5 секунд."
       } catch { testMessage = model.friendly(error) }
-    }
-  }
-  private func importLegacy() {
-    working = true
-    Task {
-      defer { working = false }
-      do {
-        let count = try await model.importLegacy()
-        message = count == 0 ? "Новых задач для импорта нет." : "Импортировано задач: \(count). Исходные данные сохранены."
-      } catch { message = model.friendly(error) }
     }
   }
   private static func minutes(_ date: Date) -> Int {
