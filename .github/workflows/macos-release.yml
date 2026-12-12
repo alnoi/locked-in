@@ -50,6 +50,7 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
         with:
           version: '0.9.16'
+          enable-cache: false
       - name: Import signing identity into temporary keychain
         shell: bash
         env:

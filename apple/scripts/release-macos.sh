@@ -38,7 +38,9 @@ while IFS= read -r -d '' library; do "${sign[@]}" "$library"; done < <(find "$ap
 "${sign[@]}" --entitlements "$stage/app.entitlements" "$app"
 codesign --verify --deep --strict "$app"
 for binary in "$app/Contents/MacOS/TrackIt" "$app/Contents/PlugIns/LockedInWidgets.appex/Contents/MacOS/LockedInWidgets"; do
-  lipo "$binary" -verify_arch arm64 x86_64
+  for architecture in arm64 x86_64; do
+    lipo "$binary" -verify_arch "$architecture"
+  done
 done
 "$scripts_dir/package-macos.sh" "$app" "$output/TrackIt-macOS.dmg"
 python3 - "$output" "$tag" "$build" "$commit" "$app" <<'PY'
