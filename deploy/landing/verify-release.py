@@ -20,8 +20,11 @@ def manifest(directory):
     if value['file'] != 'TrackIt-macOS.dmg' or value['architectures'] != ['arm64', 'x86_64'] or value['notarized'] is not False:
         raise ValueError('Unexpected artifact type')
     dmg = directory / 'dist/downloads' / value['file']
+    digest = hashlib.sha256()
     with dmg.open('rb') as stream:
-        checksum = hashlib.file_digest(stream, 'sha256').hexdigest()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    checksum = digest.hexdigest()
     if not re.fullmatch(r'[0-9a-f]{64}', value['sha256']) or checksum != value['sha256'] or dmg.stat().st_size != value['size']:
         raise ValueError('DMG checksum or size mismatch')
     expected = f'{checksum}  {dmg.name}\n'

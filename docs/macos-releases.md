@@ -39,7 +39,7 @@ Repository → Settings → Variables → Actions:
 
 Хранить приватный ключ и пароль только в GitHub secrets, не в Git, артефактах или логах. Перед передачей ключа в GitHub получить явное разрешение владельца. Экспорт из Keychain может потребовать локальное подтверждение macOS. При ротации заменить оба secrets и fingerprint. CI использует существующие `DEPLOY_HOST`, `DEPLOY_PORT`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`.
 
-На сервере нужны Python 3.11+, curl, flock, Docker Compose и уже установленный лендинг с `~/trackit/landing/.env` / `compose.yaml`. Существующий pinned `LANDING_IMAGE` сохраняется. Личный SSH-ключ разработчика workflow не использует.
+На сервере нужны Python 3.8+, curl, flock, Docker Compose и уже установленный лендинг с `~/trackit/landing/.env` / `compose.yaml`. Существующий pinned `LANDING_IMAGE` сохраняется. Личный SSH-ключ разработчика workflow не использует.
 
 ## Проверки и восстановление
 
